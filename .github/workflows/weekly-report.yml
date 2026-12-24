@@ -1,0 +1,29 @@
+name: Weekly Crypto Telegram Report (08:30 Sunday ICT)
+
+on:
+  schedule:
+    # 08:30 Sunday ICT (UTC+7) = 01:30 Sunday UTC
+    - cron: "30 1 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send-weekly-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate and send weekly Telegram report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
+        run: python3 scripts/report.py --type weekly
