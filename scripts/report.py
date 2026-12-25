@@ -715,12 +715,12 @@ def build_telegram_keyboard(cfg: dict[str, Any], prices: dict[str, dict[str, Any
 
     rows: list[list[dict[str, str]]] = []
 
-    # Paired buttons for up to 4 coins currently in Buy Zone: [Binance Spot] + [Log trade in Web App]
+    # Paired buttons for up to 4 coins currently in Buy Zone: [Green Binance Spot] + [Log trade in Web App]
     for sym, pr, _ in port["buyZoneSyms"][:4]:
         ex_url = get_exchange_spot_url(cfg, sym)
         q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
         rows.append([
-            {"text": f"🟡 Mua {sym} ({ex_name})", "url": ex_url},
+            {"text": f"🟢 {ex_name} {sym}", "url": ex_url},
             {"text": f"📝 Ghi lệnh {sym}", "url": q_url},
         ])
 

@@ -352,8 +352,8 @@
             </div>
           </td>
           <td data-label="Hành động" class="center">
-            <div style="display:flex;flex-direction:column;gap:4px;min-width:108px;">
-              <a class="btn-link binance-btn" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="justify-content:center;padding:5px 8px;">🟡 ${exName}</a>
+            <div style="display:flex;flex-direction:column;gap:4px;min-width:118px;">
+              <a class="btn-link binance-btn ${z.cls}" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="justify-content:center;padding:5px 8px;">${z.light === 'green' ? '🟢 Mua' : (z.light === 'red' ? '🔴 Xem' : '🟡 Xem')} ${exName}</a>
               <button type="button" class="primary" data-qb-open="${a.symbol}" style="justify-content:center;padding:5px 8px;">📝 Ghi lệnh</button>
             </div>
           </td>
@@ -410,6 +410,7 @@
     $('portfolio-tbody').innerHTML = baseConfig.assets.map((a) => {
       const w = getWeight(a);
       const m = getAssetMarket(a);
+      const z = m.zoneEval;
       const budgetVnd = state.capitalVnd * (w / 100);
       const h = holdings[a.symbol];
       const pnlPct = h.qty > 0 && h.avgEntryUsd > 0 ? ((m.price - h.avgEntryUsd) / h.avgEntryUsd) * 100 : null;
@@ -426,7 +427,7 @@
           <td data-label="PnL" class="num mono ${pnlPct === null ? 'muted' : (pnlPct >= 0 ? 'text-success' : 'text-danger')}">${pnlPct === null ? '--' : fmtPct(pnlPct)}</td>
           <td data-label="Mua" class="center">
             <div class="btn-row" style="justify-content:center;gap:4px;">
-              <a class="btn-link binance-btn" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="padding:4px 7px;" title="Mở ${a.symbol}/USDT trên ${exName}">🟡</a>
+              <a class="btn-link binance-btn ${z.cls}" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="padding:4px 7px;" title="Mở ${a.symbol}/USDT trên ${exName}">${z.light === 'green' ? '🟢' : (z.light === 'red' ? '🔴' : '🟡')}</a>
               <button type="button" data-qb-open="${a.symbol}" style="padding:4px 7px;">+ Ghi</button>
             </div>
           </td>
@@ -641,7 +642,9 @@
     const bLink = $('qb-binance-link');
     if (bLink) {
       bLink.href = getExchangeUrl(sym);
-      bLink.textContent = `🟡 Mở cặp ${sym}/USDT trên ${exName} Spot để đặt lệnh`;
+      bLink.className = `btn-link binance-btn ${z.cls}`;
+      const actionText = z.light === 'green' ? '🟢 Mở app' : (z.light === 'red' ? '🔴 Xem trên app' : '🟡 Xem trên app');
+      bLink.textContent = `${actionText} ${exName} cặp ${sym}/USDT (Spot)`;
     }
 
     const cur = $('qb-currency').value;

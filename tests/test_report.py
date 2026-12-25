@@ -94,8 +94,12 @@ class TestCryptoReportEngine(unittest.TestCase):
         kb = report.build_telegram_keyboard(self.cfg, self.sample_prices)
         self.assertIn("inline_keyboard", kb)
         self.assertGreaterEqual(len(kb["inline_keyboard"]), 2)
-        all_urls = [btn["url"] for row in kb["inline_keyboard"] for btn in row]
-        self.assertTrue(any("app.binance.com/vi/trade/" in u for u in all_urls))
+        all_btns = [btn for row in kb["inline_keyboard"] for btn in row]
+        binance_btns = [btn for btn in all_btns if "app.binance.com/vi/trade/" in btn["url"]]
+        self.assertTrue(len(binance_btns) >= 1)
+        for btn in binance_btns:
+            self.assertTrue(btn["text"].startswith("🟢 "))
+            self.assertNotIn("🟡", btn["text"])
 
     def test_holdings_tp_and_rebalance_alerts(self):
         cfg = report.load_config()

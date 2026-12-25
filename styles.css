@@ -160,8 +160,11 @@ button, .btn-link {
 button:hover, .btn-link:hover { opacity: 0.88; }
 button.primary { background: var(--brand); color: var(--brand-text); border-color: var(--brand); }
 button.danger-btn { border-color: var(--danger); color: var(--danger); background: transparent; }
-.binance-btn { background: #f0b90b; color: #181a20; border-color: #d9a406; font-weight: 600; }
-.binance-btn:hover { opacity: 0.92; }
+.binance-btn { font-weight: 600; }
+.binance-btn.signal-green { background: var(--success); color: #ffffff; border-color: var(--success); }
+.binance-btn.signal-yellow { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); border-color: var(--warning); }
+.binance-btn.signal-red { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); border-color: var(--danger); }
+.binance-btn:hover { opacity: 0.9; }
 
 /* Traffic-Light Badges: Green = Buy, Yellow = Wait, Red = Stop/Stay Out */
 .signal-pill {
