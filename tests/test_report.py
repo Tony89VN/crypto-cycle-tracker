@@ -73,10 +73,13 @@ class TestCryptoReportEngine(unittest.TestCase):
         self.assertEqual(t_down["code"], "oversold_down")
 
         zones = {"probe": 48000, "main": 42000, "deep": 32000}
-        self.assertEqual(report.evaluate_buy_wait_zones(50000, zones)["status"], "wait")
-        self.assertEqual(report.evaluate_buy_wait_zones(46000, zones)["status"], "probe")
-        self.assertEqual(report.evaluate_buy_wait_zones(40000, zones)["status"], "main")
-        self.assertEqual(report.evaluate_buy_wait_zones(29000, zones)["status"], "deep")
+        self.assertEqual(report.evaluate_buy_wait_zones(60000, zones)["light"], "red")
+        self.assertEqual(report.evaluate_buy_wait_zones(50000, zones)["light"], "yellow")
+        self.assertEqual(report.evaluate_buy_wait_zones(46000, zones)["light"], "green")
+        self.assertEqual(report.evaluate_buy_wait_zones(40000, zones)["light"], "green")
+        self.assertEqual(report.evaluate_buy_wait_zones(29000, zones)["light"], "green")
+        # Overbought RSI >= 70 above buy zone triggers red
+        self.assertEqual(report.evaluate_buy_wait_zones(49000, zones, rsi14=75.0)["light"], "red")
 
     def test_daily_weekly_monthly_reports_and_keyboard(self):
         for rtype in ("daily", "weekly", "monthly"):

@@ -87,17 +87,17 @@
         <div class="card" style="min-width:0;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
             <div>
-              <h2 id="tech-table-title" style="margin:0;">Bảng Phân Tích Kỹ Thuật &amp; Vùng Mua / Vùng Chờ (Khung Ngày 1D)</h2>
-              <div id="tech-updated-note" class="muted">Nguồn dữ liệu: OKX (EMA20/50/200, RSI14, Vol vs TB20, Order Book, OI) + Hyperliquid Live</div>
+              <h2 id="tech-table-title" style="margin:0;">Bảng Kỹ Thuật &amp; Đèn Tín Hiệu Hành Động (Khung Ngày 1D)</h2>
+              <div id="tech-updated-note" class="muted">🚦 Quy ước: <strong class="text-success">🟢 Xanh = Mua được</strong> • <strong class="text-warning">🟡 Vàng = Chờ chỉnh</strong> • <strong class="text-danger">🔴 Đỏ = Dừng đứng ngoài</strong></div>
             </div>
-            <div class="btn-row">
-              <select id="tech-filter" style="width:auto;" aria-label="Lọc trạng thái vùng mua">
-                <option value="all">Hiển thị cả 11 mã</option>
-                <option value="buy">Chỉ mã đang ở Vùng mua</option>
-                <option value="wait">Chỉ mã đang ở Vùng chờ</option>
-                <option value="alts">Chỉ 9 đồng Altcoin</option>
-              </select>
-            </div>
+          </div>
+
+          <div class="traffic-bar" role="group" aria-label="Lọc theo đèn tín hiệu">
+            <button type="button" class="traffic-chip" data-tfilter="all" aria-pressed="true">Tất cả (<span id="cnt-all">11</span>)</button>
+            <button type="button" class="traffic-chip signal-green" data-tfilter="green" aria-pressed="false">🟢 Mua được (<span id="cnt-green">0</span>)</button>
+            <button type="button" class="traffic-chip signal-yellow" data-tfilter="yellow" aria-pressed="false">🟡 Chờ (<span id="cnt-yellow">0</span>)</button>
+            <button type="button" class="traffic-chip signal-red" data-tfilter="red" aria-pressed="false">🔴 Dừng đứng ngoài (<span id="cnt-red">0</span>)</button>
+            <button type="button" class="traffic-chip" data-tfilter="alts" aria-pressed="false">Chỉ 9 Altcoin</button>
           </div>
 
           <div tabindex="0" role="region" aria-labelledby="tech-table-title" class="table-wrapper">

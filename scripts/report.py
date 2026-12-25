@@ -147,71 +147,103 @@ def analyze_orderbook(bids: list[tuple[float, float]], asks: list[tuple[float, f
 
 
 def classify_trend(price: float, ema20: float | None, ema50: float | None, ema200: float | None, rsi14: float | None) -> dict[str, str]:
-    """Classify technical trend structure from price vs EMA20/50/200."""
+    """Classify technical trend structure using directional arrows (reserving color circles for traffic light)."""
     if ema20 is None or ema50 is None:
-        return {"code": "neutral", "label": "⚪ Chưa đủ dữ liệu EMA"}
+        return {"code": "neutral", "label": "↔️ Chưa đủ dữ liệu EMA"}
     above20 = price >= ema20
     above50 = price >= ema50
     above200 = (price >= ema200) if ema200 is not None else None
 
     if above200 is True:
         if above20 and above50 and ema20 >= ema50:
-            return {"code": "strong_up", "label": "🟢 Uptrend mạnh (trên EMA20/50/200)"}
+            return {"code": "strong_up", "label": "↗️ Uptrend mạnh (trên EMA20/50/200)"}
         if not above20 and above50:
-            return {"code": "pullback_up", "label": "🟢 Uptrend — chỉnh test EMA50"}
-        return {"code": "consolidating_up", "label": "🟡 Trên EMA200 — tích lũy"}
+            return {"code": "pullback_up", "label": "↗️ Uptrend — chỉnh test EMA50"}
+        return {"code": "consolidating_up", "label": "↔️ Trên EMA200 — tích lũy"}
 
     if above200 is False:
         if above20 and above50:
-            return {"code": "mid_recovery", "label": "🟡 Hồi phục trung hạn (vượt EMA20/50, dưới EMA200)"}
+            return {"code": "mid_recovery", "label": "↗️ Hồi phục trung hạn (vượt EMA20/50, dưới EMA200)"}
         if above20 and not above50:
-            return {"code": "short_bounce", "label": "🟡 Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"}
+            return {"code": "short_bounce", "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"}
         if not above20 and not above50 and ema20 < ema50:
             if rsi14 is not None and rsi14 <= 32:
-                return {"code": "oversold_down", "label": "🟠 Downtrend quá bán (RSI thấp — dễ tạo đáy)"}
-            return {"code": "downtrend", "label": "🔴 Downtrend (dưới EMA20/50/200)"}
-        return {"code": "bear_sideways", "label": "🟠 Tích lũy dưới EMA200"}
+                return {"code": "oversold_down", "label": "↘️ Downtrend quá bán (RSI thấp — dễ tạo đáy)"}
+            return {"code": "downtrend", "label": "↘️ Downtrend (dưới EMA20/50/200)"}
+        return {"code": "bear_sideways", "label": "↔️ Tích lũy dưới EMA200"}
 
-    # Fallback when EMA200 unavailable
     if above20 and above50:
-        return {"code": "short_up", "label": "🟢 Xu hướng tăng ngắn-trung hạn"}
+        return {"code": "short_up", "label": "↗️ Xu hướng tăng ngắn-trung hạn"}
     if not above20 and not above50:
-        return {"code": "short_down", "label": "🔴 Xu hướng giảm ngắn-trung hạn"}
-    return {"code": "sideways", "label": "🟠 Đi ngang tích lũy"}
+        return {"code": "short_down", "label": "↘️ Xu hướng giảm ngắn-trung hạn"}
+    return {"code": "sideways", "label": "↔️ Đi ngang tích lũy"}
 
 
-def evaluate_buy_wait_zones(price: float, zones: dict[str, float]) -> dict[str, str]:
-    """Return explicit Buy Zone & Wait Zone guidance for an asset."""
+def evaluate_buy_wait_zones(price: float, zones: dict[str, float], rsi14: float | None = None) -> dict[str, Any]:
+    """Traffic-light signal: green = buyable, yellow = wait (within +20% above probe), red = stop/stay out (>+20% or RSI>=70)."""
     probe = float(zones["probe"])
     main = float(zones["main"])
     deep = float(zones["deep"])
+    pct_above = ((price - probe) / probe * 100.0) if probe > 0 else 0.0
 
+    # RED: Stop / stay out (overheated >20% above buy zone OR overbought RSI >= 70 while above buy zone)
+    if price > probe * 1.20 or (price > probe and rsi14 is not None and rsi14 >= 70.0):
+        return {
+            "light": "red",
+            "emoji": "🔴",
+            "status": "stop",
+            "badge": f"🔴 ĐỎ — DỪNG / ĐỨNG NGOÀI (+{pct_above:.0f}% trên vùng mua)",
+            "shortBadge": "🔴 ĐỨNG NGOÀI",
+            "buyZoneText": f"{fmt_usd(main)} – {fmt_usd(probe)} (sâu <= {fmt_usd(deep)})",
+            "waitZoneText": f"Quá nóng — đứng ngoài, chỉ xem lại nếu chỉnh <= {fmt_usd(probe)}",
+            "pctAboveProbe": round(pct_above, 1),
+        }
+
+    # GREEN: Inside planned buy zones
     if price <= deep:
         return {
+            "light": "green",
+            "emoji": "🟢",
             "status": "deep",
-            "badge": "🔴 ĐANG Ở VÙNG MUA SÂU",
-            "buyZoneText": f"<= {fmt_usd(deep)} (Capitulation)",
-            "waitZoneText": f"Đã vào vùng sâu nhất — chia lệnh theo Đợt 4",
+            "badge": "🟢 XANH — MUA MẠNH (Chiết khấu sâu)",
+            "shortBadge": "🟢 MUA MẠNH",
+            "buyZoneText": f"<= {fmt_usd(deep)} (Vùng sâu nhất)",
+            "waitZoneText": "Đã chạm vùng chiết khấu sâu — giải ngân Đợt 3–4",
+            "pctAboveProbe": round(pct_above, 1),
         }
     if price <= main:
         return {
+            "light": "green",
+            "emoji": "🟢",
             "status": "main",
-            "badge": "🟠 ĐANG Ở VÙNG MUA CHÍNH",
+            "badge": "🟢 XANH — MUA CHÍNH (Vùng tích lũy)",
+            "shortBadge": "🟢 MUA CHÍNH",
             "buyZoneText": f"{fmt_usd(deep)} – {fmt_usd(main)}",
-            "waitZoneText": f"Vùng chờ sâu hơn: <= {fmt_usd(deep)}",
+            "waitZoneText": f"Vùng mua sâu hơn: <= {fmt_usd(deep)}",
+            "pctAboveProbe": round(pct_above, 1),
         }
     if price <= probe:
         return {
+            "light": "green",
+            "emoji": "🟢",
             "status": "probe",
-            "badge": "🟡 VÙNG MUA THĂM DÒ",
+            "badge": "🟢 XANH — MUA THĂM DÒ",
+            "shortBadge": "🟢 MUA ĐƯỢC",
             "buyZoneText": f"{fmt_usd(main)} – {fmt_usd(probe)}",
-            "waitZoneText": f"Vùng chờ mua mạnh: {fmt_usd(deep)} – {fmt_usd(main)}",
+            "waitZoneText": f"Vùng mua mạnh hơn: {fmt_usd(deep)} – {fmt_usd(main)}",
+            "pctAboveProbe": round(pct_above, 1),
         }
+
+    # YELLOW: Wait (slightly above buy zone, <= +20%)
     return {
+        "light": "yellow",
+        "emoji": "🟡",
         "status": "wait",
-        "badge": "⏳ VÙNG CHỜ (CHƯA MUA ĐUỔI)",
+        "badge": f"🟡 VÀNG — CHỜ (+{pct_above:.1f}% trên vùng mua)",
+        "shortBadge": "🟡 CHỜ",
         "buyZoneText": f"{fmt_usd(main)} – {fmt_usd(probe)} (sâu <= {fmt_usd(deep)})",
-        "waitZoneText": f"Đang cao hơn vùng mua — chờ chỉnh <= {fmt_usd(probe)}",
+        "waitZoneText": f"Chờ chỉnh về <= {fmt_usd(probe)}",
+        "pctAboveProbe": round(pct_above, 1),
     }
 
 
@@ -348,7 +380,7 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
         rsi14 = tech.get("rsi14")
         ob = tech.get("ob")
         trend = classify_trend(price, ema20, ema50, ema200, rsi14)
-        zones = evaluate_buy_wait_zones(price, asset["buyZones"])
+        zones = evaluate_buy_wait_zones(price, asset["buyZones"], rsi14)
 
         prices[sym] = {
             "price": price,
@@ -506,11 +538,14 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
 
 
 def format_coin_block(asset: dict[str, Any], p: dict[str, Any], report_type: str) -> str:
-    """Format a compact, high-signal technical block per coin (EMA, Vol, OB, OI, Trend, Buy/Wait)."""
+    """Format a compact, high-signal technical block per coin with Traffic-Light signal."""
     sym = asset["symbol"]
     ch = p["change30d"] if report_type == "monthly" else (p["change7d"] if report_type == "weekly" else p["change24h"])
     ch_lbl = "30d" if report_type == "monthly" else ("7d" if report_type == "weekly" else "24h")
-    icon = "🟢" if ch >= 0 else "🔻"
+    ch_arrow = "▲" if ch >= 0 else "▼"
+
+    ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], asset["buyZones"], p.get("rsi14"))
+    light_icon = ze.get("emoji", "🟡")
 
     ema_str = f"EMA20 <code>{fmt_usd(p.get('ema20'))}</code> | 50 <code>{fmt_usd(p.get('ema50'))}</code> | 200 <code>{fmt_usd(p.get('ema200'))}</code>"
     rsi_part = f" | RSI14: <b>{p['rsi14']:.0f}</b>" if p.get("rsi14") is not None else ""
@@ -540,15 +575,14 @@ def format_coin_block(asset: dict[str, Any], p: dict[str, Any], report_type: str
     oi_str = f"OI{oi_src}: <code>{oi_val}</code>{fund_str}"
 
     trend_lbl = html.escape(p.get("trend", {}).get("label", "--"))
-    ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], asset["buyZones"])
 
     return "\n".join([
-        f"{icon} <b>{sym}</b>: <code>{fmt_usd(p['price'])}</code> ({ch_lbl}: <b>{fmt_pct(ch)}</b>){rsi_part}",
+        f"{light_icon} <b>{sym}</b>: <code>{fmt_usd(p['price'])}</code> ({ch_arrow} {ch_lbl}: <b>{fmt_pct(ch)}</b>){rsi_part}",
         f"   • {ema_str}",
         f"   • {vol_str} | {oi_str}",
         f"   • {ob_str}",
         f"   • Xu hướng: {trend_lbl}",
-        f"   • {html.escape(ze['badge'])} | Mua: <code>{html.escape(ze['buyZoneText'])}</code> | Chờ: {html.escape(ze['waitZoneText'])}",
+        f"   • <b>{html.escape(ze['badge'])}</b> | Mua: <code>{html.escape(ze['buyZoneText'])}</code> | {html.escape(ze['waitZoneText'])}",
     ])
 
 
@@ -579,6 +613,7 @@ def build_report(
     lines: list[str] = [
         f"<b>{header}</b>",
         f"🕒 <i>{date_str}</i> | Chế độ: <code>{'40/60 Chuẩn' if meta.get('mode') == '4060' else '100% 9 Altcoin'}</code>",
+        "🚦 <b>Đèn tín hiệu:</b> 🟢 Mua được  |  🟡 Chờ chỉnh  |  🔴 Dừng đứng ngoài",
         "",
         "<b>1. TỔNG QUAN VĨ MÔ &amp; CHU KỲ</b>",
         f"• <b>BTC</b>: <code>{fmt_usd(btc_p)}</code> ({fmt_pct(prices['BTC']['change24h'])} 24h | {fmt_pct(prices['BTC']['change7d'])} 7d) | Cách ATH: <b>-{dd_ath:.1f}%</b>",
@@ -604,13 +639,25 @@ def build_report(
         if a["tier"] == "Mid-Cap":
             lines.append(format_coin_block(a, prices[a["symbol"]], report_type))
 
-    # Summary of Buy Zones
+    # Traffic-Light Summary (Green / Yellow / Red)
+    green_list, yellow_list, red_list = [], [], []
+    for a in cfg["assets"]:
+        sym = a["symbol"]
+        p = prices[sym]
+        ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], a["buyZones"], p.get("rsi14"))
+        tag = f"<b>{sym}</b> ({fmt_usd(p['price'])})"
+        if ze.get("light") == "green":
+            green_list.append(tag)
+        elif ze.get("light") == "red":
+            red_list.append(f"{tag} +{ze.get('pctAboveProbe', 0):.0f}%")
+        else:
+            yellow_list.append(tag)
+
     lines.append("")
-    lines.append("<b>4. TỔNG HỢP VÙNG MUA &amp; HÀNH ĐỘNG NHANH</b>")
-    if port["zoneHits"]:
-        lines.extend(port["zoneHits"])
-    else:
-        lines.append("• Hiện chưa có mã nào nằm trong vùng chiết khấu mua mới — kiên nhẫn chờ theo kỷ luật.")
+    lines.append("<b>4. TỔNG HỢP ĐÈN TÍN HIỆU HÀNH ĐỘNG (🚦)</b>")
+    lines.append(f"🟢 <b>MUA ĐƯỢC ({len(green_list)}):</b> {', '.join(green_list) if green_list else 'Chưa có mã nào'}")
+    lines.append(f"🟡 <b>CHỜ CHỈNH ({len(yellow_list)}):</b> {', '.join(yellow_list) if yellow_list else 'Không có'}")
+    lines.append(f"🔴 <b>DỪNG / ĐỨNG NGOÀI ({len(red_list)}):</b> {', '.join(red_list) if red_list else 'Không có'}")
 
     if port["hasHoldings"]:
         lines.append("")

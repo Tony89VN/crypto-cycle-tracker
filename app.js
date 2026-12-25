@@ -60,40 +60,55 @@
     return state.mode === '4060' ? asset.weight4060 : asset.weight9Alt;
   }
 
-  function evaluateZones(price, z) {
+  function evaluateZones(price, z, rsi14 = null) {
+    const pctAbove = z.probe > 0 ? ((price - z.probe) / z.probe) * 100 : 0;
+    if (price > z.probe * 1.20 || (price > z.probe && rsi14 !== null && rsi14 >= 70)) {
+      return {
+        light: 'red',
+        status: 'stop',
+        cls: 'signal-red',
+        badge: `🔴 ĐỨNG NGOÀI (+${pctAbove.toFixed(0)}%)`,
+        buyText: `${fmtUsd(z.main)} – ${fmtUsd(z.probe)}`,
+        waitText: `Quá nóng — không FOMO, chờ <= ${fmtUsd(z.probe)}`,
+      };
+    }
     if (price <= z.deep) {
       return {
+        light: 'green',
         status: 'deep',
-        cls: 'err',
-        badge: '🔴 Vùng mua sâu',
+        cls: 'signal-green',
+        badge: '🟢 MUA MẠNH (Sâu)',
         buyText: `<= ${fmtUsd(z.deep)}`,
-        waitText: 'Đã ở vùng sâu nhất (Đợt 4)',
+        waitText: 'Đã ở vùng chiết khấu sâu nhất (Đợt 3–4)',
       };
     }
     if (price <= z.main) {
       return {
+        light: 'green',
         status: 'main',
-        cls: 'warn',
-        badge: '🟠 Vùng mua chính',
+        cls: 'signal-green',
+        badge: '🟢 MUA CHÍNH',
         buyText: `${fmtUsd(z.deep)} – ${fmtUsd(z.main)}`,
-        waitText: `Chờ sâu <= ${fmtUsd(z.deep)}`,
+        waitText: `Vùng mua sâu hơn <= ${fmtUsd(z.deep)}`,
       };
     }
     if (price <= z.probe) {
       return {
+        light: 'green',
         status: 'probe',
-        cls: 'ok',
-        badge: '🟡 Vùng thăm dò',
+        cls: 'signal-green',
+        badge: '🟢 MUA ĐƯỢC (Thăm dò)',
         buyText: `${fmtUsd(z.main)} – ${fmtUsd(z.probe)}`,
-        waitText: `Chờ mạnh ${fmtUsd(z.deep)} – ${fmtUsd(z.main)}`,
+        waitText: `Vùng mua mạnh ${fmtUsd(z.deep)} – ${fmtUsd(z.main)}`,
       };
     }
     return {
+      light: 'yellow',
       status: 'wait',
-      cls: '',
-      badge: '⏳ Vùng chờ',
+      cls: 'signal-yellow',
+      badge: `🟡 CHỜ (+${pctAbove.toFixed(1)}%)`,
       buyText: `${fmtUsd(z.main)} – ${fmtUsd(z.probe)}`,
-      waitText: `Chờ chỉnh <= ${fmtUsd(z.probe)}`,
+      waitText: `Chờ chỉnh về <= ${fmtUsd(z.probe)}`,
     };
   }
 
@@ -101,6 +116,7 @@
     const snap = marketSnapshot?.assets?.[asset.symbol] || {};
     const live = liveData[asset.symbol] || {};
     const price = live.price || snap.price || asset.refPriceUsd;
+    const rsi14 = snap.rsi14 ?? null;
     return {
       ...snap,
       ...live,
@@ -111,7 +127,7 @@
       vol24hUsd: live.vol24hUsd || snap.vol24hUsd || 0,
       oiUsd: snap.oiUsd || live.oiUsd || null,
       fundingRatePct: live.fundingRatePct ?? snap.fundingRatePct ?? null,
-      zoneEval: evaluateZones(price, asset.buyZones),
+      zoneEval: evaluateZones(price, asset.buyZones, rsi14),
     };
   }
 
@@ -258,16 +274,29 @@
   function renderTechTable() {
     const filter = state.techFilter || 'all';
     const exName = baseConfig?.meta?.exchangeName || 'Binance';
-    const rows = baseConfig.assets.filter((a) => {
-      const m = getAssetMarket(a);
-      if (filter === 'buy') return m.zoneEval.status !== 'wait';
-      if (filter === 'wait') return m.zoneEval.status === 'wait';
+
+    const allWithMarket = baseConfig.assets.map((a) => ({ a, m: getAssetMarket(a) }));
+    const cntGreen = allWithMarket.filter((x) => x.m.zoneEval.light === 'green').length;
+    const cntYellow = allWithMarket.filter((x) => x.m.zoneEval.light === 'yellow').length;
+    const cntRed = allWithMarket.filter((x) => x.m.zoneEval.light === 'red').length;
+    if ($('cnt-all')) $('cnt-all').textContent = String(allWithMarket.length);
+    if ($('cnt-green')) $('cnt-green').textContent = String(cntGreen);
+    if ($('cnt-yellow')) $('cnt-yellow').textContent = String(cntYellow);
+    if ($('cnt-red')) $('cnt-red').textContent = String(cntRed);
+
+    document.querySelectorAll('button[data-tfilter]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-tfilter') === filter));
+    });
+
+    const rows = allWithMarket.filter(({ a, m }) => {
+      if (filter === 'green') return m.zoneEval.light === 'green';
+      if (filter === 'yellow') return m.zoneEval.light === 'yellow';
+      if (filter === 'red') return m.zoneEval.light === 'red';
       if (filter === 'alts') return a.tier !== 'Core';
       return true;
     });
 
-    $('tech-tbody').innerHTML = rows.map((a) => {
-      const m = getAssetMarket(a);
+    $('tech-tbody').innerHTML = rows.map(({ a, m }) => {
       const z = m.zoneEval;
       const volRatio = m.volRatio20d ? `${m.volRatio20d.toFixed(2)}x TB20` : '--';
       const volCls = m.volRatio20d >= 1.5 ? 'text-success' : (m.volRatio20d && m.volRatio20d < 0.75 ? 'text-warning' : 'muted');
@@ -294,7 +323,7 @@
               <span>${a.symbol}</span>
               <span class="badge">${a.tier}</span>
             </div>
-            <div class="mono" style="margin-top:2px;">${fmtUsd(m.price)} <span class="${m.change24h >= 0 ? 'text-success' : 'text-danger'}">${fmtPct(m.change24h)}</span></div>
+            <div class="mono" style="margin-top:2px;">${fmtUsd(m.price)} <span class="${m.change24h >= 0 ? 'text-success' : 'text-danger'}">${m.change24h >= 0 ? '▲' : '▼'}${fmtPct(m.change24h)}</span></div>
           </th>
           <td data-label="EMA & RSI">
             <div class="tech-stack mono">
@@ -315,9 +344,9 @@
               <div class="muted">${a.watchNote}</div>
             </div>
           </td>
-          <td data-label="Vùng Mua / Chờ">
+          <td data-label="Đèn tín hiệu & Vùng giá">
             <div class="tech-stack">
-              <div><span class="badge ${z.cls}">${z.badge}</span></div>
+              <div><span class="signal-pill ${z.cls}">${z.badge}</span></div>
               <div>Mua: <strong class="mono">${z.buyText}</strong></div>
               <div class="muted">${z.waitText}</div>
             </div>
@@ -605,7 +634,7 @@
     const m = getAssetMarket(asset);
     const z = m.zoneEval;
     const banner = $('qb-zone-banner');
-    banner.className = `alert-box ${z.cls === 'err' ? 'err' : (z.cls === 'warn' || z.cls === '' ? 'warn' : '')}`;
+    banner.className = `alert-box ${z.cls}`;
     banner.innerHTML = `<strong>${z.badge}</strong> — Mua: <code>${z.buyText}</code> | ${z.waitText} <br/><span class="muted">${m.trend?.label || ''}</span>`;
 
     const exName = baseConfig?.meta?.exchangeName || 'Binance';
@@ -766,8 +795,14 @@
     $('btn-theme-toggle').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveState(); });
     $('btn-open-quickbuy').addEventListener('click', () => openQuickBuy('SOL'));
 
-    $('tech-filter').value = state.techFilter;
-    $('tech-filter').addEventListener('change', (e) => { state.techFilter = e.target.value; saveState(); renderTechTable(); });
+    if (!['all', 'green', 'yellow', 'red', 'alts'].includes(state.techFilter)) state.techFilter = 'all';
+    document.querySelectorAll('button[data-tfilter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.techFilter = btn.getAttribute('data-tfilter');
+        saveState();
+        renderTechTable();
+      });
+    });
 
     // Quick-buy dialog listeners
     $('qb-close-btn').addEventListener('click', () => $('quick-buy-dialog').close());
