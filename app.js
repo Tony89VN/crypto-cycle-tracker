@@ -267,7 +267,7 @@
   }
 
   function getExchangeUrl(symbol) {
-    const tmpl = baseConfig?.meta?.exchangeSpotUrlTemplate || 'https://www.binance.com/vi/trade/{SYMBOL}_USDT?type=spot';
+    const tmpl = baseConfig?.meta?.exchangeSpotUrlTemplate || 'https://app.binance.com/vi/trade/{SYMBOL}_USDT?type=spot';
     return tmpl.replace('{SYMBOL}', encodeURIComponent(symbol.toUpperCase()));
   }
 

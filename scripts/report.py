@@ -701,7 +701,7 @@ def build_report(
 def get_exchange_spot_url(cfg: dict[str, Any], symbol: str) -> str:
     tmpl = cfg["meta"].get(
         "exchangeSpotUrlTemplate",
-        "https://www.binance.com/vi/trade/{SYMBOL}_USDT?type=spot",
+        "https://app.binance.com/vi/trade/{SYMBOL}_USDT?type=spot",
     )
     return tmpl.replace("{SYMBOL}", urllib.parse.quote(symbol.upper()))
 
