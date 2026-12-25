@@ -7,6 +7,11 @@ on:
     - cron: "7 1 * * *"
     - cron: "37 1 * * *"
   workflow_dispatch:
+    inputs:
+      charts:
+        description: "Send chart images"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -24,11 +29,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install chart dependencies
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.charts }}
+        run: pip install -r requirements-charts.txt || echo "chart deps failed; continuing without charts"
+
       - name: Generate snapshot and send daily Telegram technical report
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHARTS: ${{ github.event_name != 'workflow_dispatch' || inputs.charts }}
           PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
         run: python3 scripts/report.py --type daily --dedupe-workflow daily-report.yml --save-snapshot data/market_snapshot.json
 

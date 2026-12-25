@@ -485,5 +485,40 @@ class TestCryptoReportEngine(unittest.TestCase):
                 self.assertEqual(validator.validate(ch), [])
 
 
+class ChartsSendingTests(unittest.TestCase):
+    def test_multipart_builder(self):
+        body, ctype = report.build_multipart({"chat_id": "1", "caption": "hi"}, "photo", "a.png", b"\x89PNG", boundary="BB")
+        self.assertEqual(ctype, "multipart/form-data; boundary=BB")
+        self.assertIn(b'name="chat_id"\r\n\r\n1\r\n', body)
+        self.assertIn(b'name="photo"; filename="a.png"', body)
+        self.assertIn(b"\x89PNG\r\n--BB--\r\n", body)
+
+    def test_send_photo_truncates_caption(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.NamedTemporaryFile(suffix=".png") as f:
+            f.write(b"x"); f.flush()
+            resp = mock.MagicMock()
+            resp.__enter__.return_value.read.return_value = b'{"ok": true}'
+            with mock.patch.object(report.urllib.request, "urlopen", return_value=resp) as uo:
+                report.send_telegram_photo("T", "C", f.name, "a" * 2000)
+            req = uo.call_args[0][0]
+            self.assertTrue(req.full_url.endswith("/botT/sendPhoto"))
+            self.assertNotIn(b"a" * 1001, req.data)
+
+    def test_charts_import_failure_never_raises(self):
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {"charts": None}):
+            n = report.send_charts("T", "C", "daily", {"assets": []}, {}, None, sender=mock.Mock())
+        self.assertEqual(n, 0)
+
+    def test_select_symbols(self):
+        m = {"coins": {
+            s: {"symbol": s, "priorityKey": i, "zoneEval": {"light": "green"}} for i, s in enumerate("ABCDEF")
+        }}
+        self.assertEqual(report.select_chart_symbols("daily", m), ["A", "B", "C", "D"])
+        self.assertEqual(report.select_chart_symbols("weekly", m), ["BTC", "ETH"])
+
+
 if __name__ == "__main__":
     unittest.main()

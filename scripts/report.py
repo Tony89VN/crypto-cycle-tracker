@@ -1716,6 +1716,140 @@ def send_telegram_message(
             raise RuntimeError(f"Telegram HTTP {exc.code}: {err_body}") from exc
 
 
+def build_multipart(
+    fields: dict[str, str], file_field: str, filename: str, file_bytes: bytes, boundary: str = "----cctBoundary7MA4YWxkTrZu0gW"
+) -> tuple[bytes, str]:
+    """Build a multipart/form-data body. Returns (body, content_type)."""
+    parts: list[bytes] = []
+    for k, v in fields.items():
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8")
+        )
+    parts.append(
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode("utf-8")
+        + file_bytes
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def send_telegram_photo(token: str, chat_id: str, path: str | Path, caption: str = "") -> None:
+    """Send a photo via Telegram sendPhoto (multipart, urllib only). Caption is HTML, <=1000 chars."""
+    caption = caption[:1000]
+    fields = {"chat_id": str(chat_id)}
+    if caption:
+        fields["caption"] = caption
+        fields["parse_mode"] = "HTML"
+    data = Path(path).read_bytes()
+    body, ctype = build_multipart(fields, "photo", Path(path).name, data)
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendPhoto",
+        data=body,
+        headers={"Content-Type": ctype},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            if not res.get("ok"):
+                raise RuntimeError(f"Telegram sendPhoto ok=false: {res}")
+            print(f"[OK] Sent chart photo {Path(path).name}")
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Telegram sendPhoto HTTP {exc.code}: {err_body}") from exc
+
+
+CHART_OVERVIEW_CAPTION = (
+    "<b>📊 Tổng quan thị trường</b>\n"
+    "Đèn 🟢 mua / 🟡 chờ / 🔴 tránh cho từng mã, kèm RSI và khoảng cách tới vùng mua."
+)
+CHART_COIN_CAPTION = (
+    "<b>{sym}</b> · {badge}\n"
+    "• Đường EMA20/50/200 &amp; MA: giá trên EMA = xu hướng tốt\n"
+    "• Volume so với TB 20 ngày: cột cao = lực mạnh\n"
+    "• RSI: &lt;30 quá bán, &gt;70 quá mua\n"
+    "• Vùng mua (probe/main/deep) vẽ ngang\n"
+    "• Khung 4H: xác nhận điểm vào"
+)
+
+
+def select_chart_symbols(report_type: str, metrics: dict[str, Any], max_coins: int = 4) -> list[str]:
+    """Daily: green coins (max 4). Weekly/monthly: BTC and ETH."""
+    if report_type != "daily":
+        return ["BTC", "ETH"]
+    coins = list(metrics.get("coins", {}).values())
+    greens = sorted(
+        [c for c in coins if (c.get("zoneEval") or {}).get("light") == "green"],
+        key=lambda x: x.get("priorityKey"),
+    )
+    return [c["symbol"] for c in greens[:max_coins]]
+
+
+def send_charts(
+    token: str,
+    chat_id: str,
+    report_type: str,
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    cycle_research: dict[str, Any] | None,
+    out_dir: str | Path | None = None,
+    sender=None,
+) -> int:
+    """Render + send charts. NEVER raises; returns number of photos sent."""
+    sender = sender or send_telegram_photo
+    sent = 0
+    try:
+        import tempfile
+
+        import charts  # lazy: requires matplotlib
+
+        out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="cct_charts_"))
+        out.mkdir(parents=True, exist_ok=True)
+        metrics = compute_cycle_metrics(cfg, prices, cycle_research)
+        assets = {a["symbol"]: a for a in cfg["assets"]}
+        stats = {}
+        for sym, c in metrics["coins"].items():
+            pd = prices.get(sym) or {}
+            stats[sym] = {
+                "symbol": sym,
+                "price": c.get("livePrice"),
+                "light": (c.get("zoneEval") or {}).get("light"),
+                "zoneEval": c.get("zoneEval"),
+                "rsi14": pd.get("rsi14"),
+                "buyZones": (assets.get(sym) or {}).get("buyZones"),
+            }
+        ov = out / "overview.png"
+        try:
+            charts.render_market_overview(stats, str(ov))
+            sender(token, chat_id, ov, CHART_OVERVIEW_CAPTION)
+            sent += 1
+        except Exception as exc:  # noqa: BLE001
+            print(f"[WARN] overview chart failed: {exc}", file=sys.stderr)
+        for sym in select_chart_symbols(report_type, metrics):
+            try:
+                zones = (assets.get(sym) or {}).get("buyZones") or {}
+                c1 = charts.fetch_candles(sym, "1D", 300)
+                p1 = out / f"{sym}_1d.png"
+                charts.render_coin_chart(sym, c1, zones, str(p1))
+                badge = ((metrics["coins"].get(sym) or {}).get("zoneEval") or {}).get("shortBadge", "")
+                sender(token, chat_id, p1, CHART_COIN_CAPTION.format(sym=esc_html(sym), badge=esc_html(badge)))
+                sent += 1
+                c4 = charts.fetch_candles(sym, "4H", 200)
+                p4 = out / f"{sym}_4h.png"
+                charts.render_coin_chart_4h(sym, c4, str(p4))
+                sender(token, chat_id, p4, f"<b>{esc_html(sym)} · 4H</b>\nXác nhận điểm vào: EMA20/50 &amp; RSI khung 4H.")
+                sent += 1
+            except Exception as exc:  # noqa: BLE001
+                print(f"[WARN] chart {sym} failed: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[WARN] charts disabled: {exc}", file=sys.stderr)
+    return sent
+
+
 def save_market_snapshot(path: Path, prices: dict[str, dict[str, Any]], macro: dict[str, Any]) -> None:
     """Save public technical market snapshot JSON for the GitHub Pages Web App."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1780,7 +1914,9 @@ def main() -> int:
         default="",
         help="Workflow filename (e.g. daily-report.yml) to skip backup schedule runs if already sent today (ICT)",
     )
+    parser.add_argument("--charts", action="store_true", help="Also send chart images (or env CHARTS=1)")
     args = parser.parse_args()
+    want_charts = args.charts or os.environ.get("CHARTS", "").strip().lower() in ("1", "true", "yes")
 
     if (
         not args.dry_run
@@ -1827,6 +1963,8 @@ def main() -> int:
         return 1
 
     send_telegram_message(token, chat_id, report_html, reply_markup=keyboard)
+    if want_charts:
+        send_charts(token, chat_id, args.type, cfg, prices, cycle_research)
     return 0
 
 

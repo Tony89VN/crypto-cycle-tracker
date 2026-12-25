@@ -6,6 +6,11 @@ on:
     - cron: "17 1 * * 0"
     - cron: "47 1 * * 0"
   workflow_dispatch:
+    inputs:
+      charts:
+        description: "Send chart images"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -23,10 +28,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install chart dependencies
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.charts }}
+        run: pip install -r requirements-charts.txt || echo "chart deps failed; continuing without charts"
+
       - name: Generate and send weekly Telegram report
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHARTS: ${{ github.event_name != 'workflow_dispatch' || inputs.charts }}
           PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
         run: python3 scripts/report.py --type weekly --dedupe-workflow weekly-report.yml
