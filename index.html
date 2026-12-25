@@ -2,10 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>Crypto Cycle Tracker 2027 – 2029 | EMA • Vol • OB • OI &amp; Quick-Buy</title>
   <link rel="stylesheet" href="./styles.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -73,13 +74,13 @@
 
     <!-- Accessible Tablist -->
     <div class="tablist" role="tablist" aria-label="Chức năng phân tích và quản lý danh mục">
-      <button type="button" role="tab" id="tab-tech" aria-selected="true">1. Kỹ thuật (EMA • Vol • OB • OI) &amp; Mua nhanh</button>
-      <button type="button" role="tab" id="tab-cycle" aria-selected="false">2. Chu kỳ &amp; Chiến lược</button>
-      <button type="button" role="tab" id="tab-portfolio" aria-selected="false">3. Phân bổ 11 Mã &amp; Rủi ro</button>
-      <button type="button" role="tab" id="tab-va" aria-selected="false">4. Giải ngân Vùng giá 2027</button>
-      <button type="button" role="tab" id="tab-ledger" aria-selected="false">5. Nhật ký Mua / Bán</button>
-      <button type="button" role="tab" id="tab-sim" aria-selected="false">6. Stress-Test &amp; Chốt lời</button>
-      <button type="button" role="tab" id="tab-telegram" aria-selected="false">7. Telegram &amp; GitHub Sync</button>
+      <button type="button" role="tab" id="tab-tech" aria-selected="true"><span class="tab-label-desktop">1. Kỹ thuật (EMA • Vol • OB • OI) &amp; Mua nhanh</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">📊</span><span class="tab-txt">Kỹ thuật</span></span></button>
+      <button type="button" role="tab" id="tab-cycle" aria-selected="false"><span class="tab-label-desktop">2. Chu kỳ &amp; Chiến lược</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">🗺️</span><span class="tab-txt">Chu kỳ</span></span></button>
+      <button type="button" role="tab" id="tab-portfolio" aria-selected="false"><span class="tab-label-desktop">3. Phân bổ 11 Mã &amp; Rủi ro</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">💼</span><span class="tab-txt">Danh mục</span></span></button>
+      <button type="button" role="tab" id="tab-va" aria-selected="false"><span class="tab-label-desktop">4. Giải ngân Vùng giá 2027</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">🎯</span><span class="tab-txt">5 Đợt</span></span></button>
+      <button type="button" role="tab" id="tab-ledger" aria-selected="false"><span class="tab-label-desktop">5. Nhật ký Mua / Bán</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">📝</span><span class="tab-txt">Nhật ký</span></span></button>
+      <button type="button" role="tab" id="tab-sim" aria-selected="false"><span class="tab-label-desktop">6. Stress-Test &amp; Chốt lời</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">📈</span><span class="tab-txt">Chốt lời</span></span></button>
+      <button type="button" role="tab" id="tab-telegram" aria-selected="false"><span class="tab-label-desktop">7. Telegram &amp; GitHub Sync</span><span class="tab-label-mobile"><span class="tab-ico" aria-hidden="true">✈️</span><span class="tab-txt">Tin nhắn</span></span></button>
     </div>
 
     <!-- TAB 1: TECHNICAL SIGNALS (EMA, VOL, OB, OI, TREND, BUY/WAIT ZONES, QUICK BUY) -->
@@ -559,7 +560,7 @@
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
             <h2 id="tp-table-title" style="margin:0;">Máy tính Bậc thang Chốt lời Từng phần</h2>
-            <select id="tp-target" style="width:auto;min-width:210px;">
+            <select id="tp-target" style="width:auto;min-width:180px;max-width:100%;">
               <option value="ALT_ALL">Toàn bộ nhóm 9 Altcoin</option>
               <option value="CORE_ALL">Toàn bộ nhóm Core (BTC/ETH)</option>
             </select>
@@ -641,7 +642,7 @@
       <button type="button" id="qb-close-btn" aria-label="Đóng hộp thoại">✕</button>
     </div>
     <form id="qb-form" class="dialog-body">
-      <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+      <div class="form-grid qb-row-top">
         <div class="field">
           <label for="qb-symbol">Chọn đồng coin</label>
           <select id="qb-symbol" required></select>
@@ -658,7 +659,7 @@
         🟢 Mở app Binance cặp SOL/USDT (Spot)
       </a>
 
-      <div class="form-grid" style="grid-template-columns:110px 1fr;">
+      <div class="form-grid qb-row-amount">
         <div class="field">
           <label for="qb-currency">Đơn vị</label>
           <select id="qb-currency">
@@ -672,9 +673,12 @@
         </div>
       </div>
 
-      <div class="btn-row" id="qb-quick-amounts">
+      <div class="qb-presets-grid" id="qb-quick-amounts" role="group" aria-label="Chọn nhanh mức vốn theo 5 đợt hoặc mệnh giá">
         <button type="button" data-qb-preset="tranche1">Đợt 1 (15%)</button>
         <button type="button" data-qb-preset="tranche2">Đợt 2 (20%)</button>
+        <button type="button" data-qb-preset="tranche3">Đợt 3 (25%)</button>
+        <button type="button" data-qb-preset="tranche4">Đợt 4 (25%)</button>
+        <button type="button" data-qb-preset="tranche5">Đợt 5 (15%)</button>
         <button type="button" data-qb-preset="5m">5tr</button>
         <button type="button" data-qb-preset="10m">10tr</button>
         <button type="button" data-qb-preset="20m">20tr</button>
@@ -709,7 +713,15 @@
         </div>
       </div>
 
-      <div class="btn-row" style="justify-content:flex-end;padding-top:4px;">
+      <div class="qb-copy-wrap">
+        <div class="qb-copy-row">
+          <button type="button" id="qb-copy-usdt" class="qb-copy-btn">📋 Copy USDT</button>
+          <button type="button" id="qb-copy-qty" class="qb-copy-btn">📋 Copy số lượng</button>
+        </div>
+        <span id="qb-copy-status" class="qb-copy-status" role="status" aria-live="polite"></span>
+      </div>
+
+      <div class="btn-row qb-actions-row">
         <button type="button" id="qb-cancel-btn">Hủy</button>
         <button type="submit" class="primary">✓ Lưu lệnh mua vào danh mục</button>
       </div>

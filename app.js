@@ -8,6 +8,17 @@
   let lastSavedTrade = null;
   let activateTabById = null;
 
+  const tg = window.Telegram?.WebApp || null;
+  const isTelegramMiniApp = Boolean(
+    tg && (
+      (typeof tg.initData === 'string' && tg.initData.length > 0) ||
+      (typeof tg.platform === 'string' && tg.platform !== 'unknown')
+    )
+  );
+  let lastQbCopyMessage = '';
+  let qbCopyTimer = null;
+  let qbCalcState = { symbol: 'SOL', usd: 0, qty: 0 };
+
   let state = {
     mode: '4060',
     capitalVnd: 500000000,
@@ -66,6 +77,43 @@
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
+  function formatBinanceQty(qty) {
+    if (!Number.isFinite(qty) || qty <= 0) return '';
+    let dec = 2;
+    if (qty < 0.01) dec = 6;
+    else if (qty < 1) dec = 5;
+    else if (qty < 100) dec = 4;
+    return qty.toFixed(dec).replace(/\.?0+$/, '');
+  }
+
+  function legacyCopyText(text) {
+    const previousFocus = document.activeElement;
+    const field = Object.assign(document.createElement('textarea'), { value: text });
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    document.body.append(field);
+    field.select();
+    try {
+      return document.execCommand('copy');
+    } catch (_) {
+      return false;
+    } finally {
+      field.remove();
+      previousFocus?.focus?.({ preventScroll: true });
+    }
+  }
+
+  async function copyTextWithFallback(text) {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) {}
+    return legacyCopyText(text);
+  }
+
   function getValidPrice(p) {
     return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null;
   }
@@ -87,10 +135,90 @@
     if (typeof state.cycleSelectedCoin !== 'string' || !state.cycleSelectedCoin) state.cycleSelectedCoin = 'SOL';
   }
 
+  function getResolvedTheme() {
+    if (state.theme === 'light' || state.theme === 'dark') return state.theme;
+    if (isTelegramMiniApp && (tg.colorScheme === 'dark' || tg.colorScheme === 'light')) return tg.colorScheme;
+    return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
+  }
+
+  function syncTelegramChrome() {
+    if (!isTelegramMiniApp) return;
+    const resolved = getResolvedTheme();
+    const headerBg = resolved === 'dark' ? '#111827' : '#ffffff';
+    const pageBg = resolved === 'dark' ? '#0b1120' : '#f8fafc';
+    try { tg.setHeaderColor?.(headerBg); } catch (_) {}
+    try { tg.setBackgroundColor?.(pageBg); } catch (_) {}
+    try { tg.setBottomBarColor?.(headerBg); } catch (_) {}
+  }
+
+  function syncTelegramBackButton(show) {
+    if (!isTelegramMiniApp || !tg?.BackButton) return;
+    try {
+      if (show) tg.BackButton.show?.();
+      else tg.BackButton.hide?.();
+    } catch (_) {}
+  }
+
+  function tgHapticImpact(style = 'light') {
+    if (!isTelegramMiniApp) return;
+    try { tg.HapticFeedback?.impactOccurred?.(style); } catch (_) {}
+  }
+
+  function tgHapticNotify(type = 'success') {
+    if (!isTelegramMiniApp) return;
+    try { tg.HapticFeedback?.notificationOccurred?.(type); } catch (_) {}
+  }
+
+  function initTelegramMiniApp() {
+    if (!isTelegramMiniApp) return;
+    document.documentElement.setAttribute('data-tma', 'true');
+    try { tg.ready?.(); } catch (_) {}
+    try { tg.expand?.(); } catch (_) {}
+    applyTheme();
+    try {
+      tg.onEvent?.('themeChanged', () => {
+        if (state.theme === 'auto') applyTheme();
+      });
+    } catch (_) {}
+    try {
+      tg.BackButton?.onClick?.(() => {
+        const dlg = $('quick-buy-dialog');
+        if (dlg?.open) dlg.close();
+      });
+    } catch (_) {}
+    syncTelegramBackButton(Boolean($('quick-buy-dialog')?.open));
+    document.addEventListener('click', (e) => {
+      const anchor = e.target.closest?.('a[href]');
+      if (!anchor || e.defaultPrevented) return;
+      const href = anchor.getAttribute('href') || '';
+      if (!href || href === '#') return;
+      const isExternalTarget = anchor.classList.contains('binance-btn')
+        || href.startsWith('https://app.binance.com/')
+        || href.startsWith('https://docs.google.com/');
+      if (!isExternalTarget) return;
+      if (typeof tg.openLink === 'function') {
+        try {
+          tg.openLink(anchor.href);
+          e.preventDefault();
+        } catch (_) {}
+      }
+    });
+  }
+
   function applyTheme() {
     const root = document.documentElement;
-    if (state.theme === 'light' || state.theme === 'dark') root.setAttribute('data-theme', state.theme);
-    else root.removeAttribute('data-theme');
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    const pinned = (state.theme === 'light' || state.theme === 'dark')
+      ? state.theme
+      : (isTelegramMiniApp && (tg.colorScheme === 'dark' || tg.colorScheme === 'light') ? tg.colorScheme : null);
+    if (pinned) {
+      root.setAttribute('data-theme', pinned);
+      if (meta) meta.setAttribute('content', pinned);
+    } else {
+      root.removeAttribute('data-theme');
+      if (meta) meta.setAttribute('content', 'light dark');
+    }
+    syncTelegramChrome();
   }
 
   function getWeight(asset) {
@@ -1306,6 +1434,7 @@
     const usd = cur === 'VND' ? amt / state.fx : amt;
     const vnd = cur === 'VND' ? amt : amt * state.fx;
     const qty = px > 0 ? usd / px : 0;
+    qbCalcState = { symbol: sym, usd, qty };
 
     $('qb-calc-qty').textContent = `${qty.toLocaleString('en-US', { maximumFractionDigits: qty < 1 ? 6 : 4 })} ${sym}`;
     $('qb-calc-conv').textContent = cur === 'VND' ? fmtUsd(usd) : `${fmtTrieu(vnd)} VND`;
@@ -1321,17 +1450,55 @@
     $('qb-calc-budget-pct').textContent = targetBudgetVnd > 0 ? `${((usedVnd / targetBudgetVnd) * 100).toFixed(0)}% (${fmtTrieu(usedVnd)} / ${fmtTrieu(targetBudgetVnd)})` : '0%';
   }
 
+  function clearQbCopyFeedback() {
+    clearTimeout(qbCopyTimer);
+    ['qb-copy-usdt', 'qb-copy-qty'].forEach((id) => {
+      const b = $(id);
+      b?.removeAttribute('data-copied');
+      b?.removeAttribute('data-failed');
+    });
+    const status = $('qb-copy-status');
+    if (status) {
+      status.classList.remove('is-visible', 'is-error');
+      status.textContent = '';
+    }
+  }
+
+  function reportQbCopy(button, ok, msg) {
+    clearQbCopyFeedback();
+    if (!button) return;
+    const status = $('qb-copy-status');
+    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+    let text = msg || (ok ? 'Đã copy!' : 'Không copy được');
+    if (text === lastQbCopyMessage) text += '\u00A0';
+    lastQbCopyMessage = text;
+    if (status) {
+      status.classList.toggle('is-error', !ok);
+      requestAnimationFrame(() => {
+        status.textContent = text;
+        status.classList.add('is-visible');
+      });
+    }
+    if (ok) tgHapticNotify('success');
+    else tgHapticNotify('error');
+    qbCopyTimer = setTimeout(clearQbCopyFeedback, 2200);
+  }
+
   function openQuickBuy(symbol, overridePrice) {
     const dlg = $('quick-buy-dialog');
     const sym = symbol || 'SOL';
     const asset = baseConfig.assets.find((a) => a.symbol === sym) || baseConfig.assets[0];
     $('qb-symbol').value = asset.symbol;
     $('qb-date').value = new Date().toISOString().slice(0, 10);
-    $('qb-price').value = overridePrice || Number(getAssetMarket(asset).price.toPrecision(6));
+    const parsedOverride = Number(overridePrice);
+    const safeOverride = Number.isFinite(parsedOverride) && parsedOverride > 0 ? parsedOverride : null;
+    $('qb-price').value = safeOverride || Number(getAssetMarket(asset).price.toPrecision(6));
     $('qb-amount').value = '';
     $('qb-note').value = '';
+    clearQbCopyFeedback();
     updateQuickBuyCalc();
     if (!dlg.open) dlg.showModal();
+    syncTelegramBackButton(true);
   }
 
   function showBuyToast(trade) {
@@ -2470,8 +2637,9 @@
   function setupTabs() {
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-    function activate(tab) {
+    function activate(tab, { fromUser = false } = {}) {
       if (!tab) return;
+      const alreadyActive = tab.getAttribute('aria-selected') === 'true';
       tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
       panels.forEach((p) => {
         const active = p.getAttribute('aria-labelledby') === tab.id;
@@ -2479,28 +2647,37 @@
         if (active) p.setAttribute('tabindex', '0');
         else p.removeAttribute('tabindex');
       });
-      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (fromUser && !alreadyActive) tgHapticImpact('light');
+      try {
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+      } catch (_) {
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     }
     activateTabById = (tabId) => {
       const target = tabs.find((t) => t.id === tabId);
       if (target) activate(target);
     };
     tabs.forEach((tab, idx) => {
-      tab.addEventListener('click', () => activate(tab));
+      tab.addEventListener('click', () => activate(tab, { fromUser: true }));
       tab.addEventListener('keydown', (e) => {
         let next = null;
         if (e.key === 'ArrowRight') next = tabs[(idx + 1) % tabs.length];
         else if (e.key === 'ArrowLeft') next = tabs[(idx - 1 + tabs.length) % tabs.length];
         else if (e.key === 'Home') next = tabs[0];
         else if (e.key === 'End') next = tabs[tabs.length - 1];
-        if (next) { e.preventDefault(); next.focus(); activate(next); }
+        if (next) { e.preventDefault(); next.focus(); activate(next, { fromUser: true }); }
       });
     });
   }
 
   function setupDialogFallback() {
     const dlg = $('quick-buy-dialog');
-    dlg.addEventListener('close', () => { dlg.returnValue = ''; });
+    dlg.addEventListener('close', () => {
+      dlg.returnValue = '';
+      clearQbCopyFeedback();
+      syncTelegramBackButton(false);
+    });
     if (!('closedBy' in HTMLDialogElement.prototype)) {
       const outside = (e) => {
         const r = dlg.getBoundingClientRect();
@@ -2529,6 +2706,7 @@
   async function init() {
     loadSavedState();
     applyTheme();
+    initTelegramMiniApp();
     setupTabs();
     setupDialogFallback();
 
@@ -2560,11 +2738,12 @@
     // Top controls
     $('capital-input').addEventListener('input', (e) => { state.capitalVnd = Math.max(0, Number(e.target.value) || 0); saveState(); renderAll(); });
     $('fx-input').addEventListener('input', (e) => { state.fx = Math.max(1000, Number(e.target.value) || 25500); saveState(); renderAll(); });
-    document.querySelectorAll('button[data-cap]').forEach((b) => b.addEventListener('click', () => { state.capitalVnd = Number(b.getAttribute('data-cap')); saveState(); renderAll(); }));
-    $('btn-mode-4060').addEventListener('click', () => { state.mode = '4060'; state.weights = {}; saveState(); renderAll(); });
-    $('btn-mode-9alt').addEventListener('click', () => { state.mode = '9alt'; state.weights = {}; saveState(); renderAll(); });
-    $('btn-reset-weights').addEventListener('click', () => { state.weights = {}; saveState(); renderAll(); });
+    document.querySelectorAll('button[data-cap]').forEach((b) => b.addEventListener('click', () => { tgHapticImpact('light'); state.capitalVnd = Number(b.getAttribute('data-cap')); saveState(); renderAll(); }));
+    $('btn-mode-4060').addEventListener('click', () => { tgHapticImpact('light'); state.mode = '4060'; state.weights = {}; saveState(); renderAll(); });
+    $('btn-mode-9alt').addEventListener('click', () => { tgHapticImpact('light'); state.mode = '9alt'; state.weights = {}; saveState(); renderAll(); });
+    $('btn-reset-weights').addEventListener('click', () => { tgHapticImpact('light'); state.weights = {}; saveState(); renderAll(); });
     $('btn-refresh-prices').addEventListener('click', async () => {
+      tgHapticImpact('light');
       if (!cycleResearch) {
         try {
           const crResp = await fetch(`./config/cycle_research.json?t=${Date.now()}`);
@@ -2573,12 +2752,18 @@
       }
       await loadSnapshotAndLive();
     });
-    $('btn-theme-toggle').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveState(); });
-    $('btn-open-quickbuy').addEventListener('click', () => openQuickBuy('SOL'));
+    $('btn-theme-toggle').addEventListener('click', () => {
+      tgHapticImpact('light');
+      state.theme = getResolvedTheme() === 'dark' ? 'light' : 'dark';
+      applyTheme();
+      saveState();
+    });
+    $('btn-open-quickbuy').addEventListener('click', () => { tgHapticImpact('light'); openQuickBuy('SOL'); });
 
     if (!['all', 'green', 'yellow', 'red', 'alts'].includes(state.techFilter)) state.techFilter = 'all';
     document.querySelectorAll('button[data-tfilter]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        tgHapticImpact('light');
         state.techFilter = btn.getAttribute('data-tfilter');
         saveState();
         renderTechTable();
@@ -2590,6 +2775,7 @@
       btn.addEventListener('click', () => {
         const sc = btn.getAttribute('data-cycle-scenario');
         if (!['conservative', 'base', 'bull'].includes(sc)) return;
+        tgHapticImpact('light');
         state.cycleScenario = sc;
         saveState();
         renderCycleHub(computeHoldingsMap());
@@ -2600,6 +2786,7 @@
       btn.addEventListener('click', () => {
         const basis = btn.getAttribute('data-cycle-entry');
         if (!['spot', 'blended'].includes(basis)) return;
+        tgHapticImpact('light');
         state.cycleEntryBasis = basis;
         saveState();
         renderCycleHub(computeHoldingsMap());
@@ -2607,10 +2794,12 @@
       });
     });
     $('btn-cycle-open-sim')?.addEventListener('click', () => {
+      tgHapticImpact('light');
       if (activateTabById) activateTabById('tab-sim');
     });
     document.querySelectorAll('button[data-cycle-tier-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        tgHapticImpact('light');
         const f = btn.getAttribute('data-cycle-tier-filter');
         state.cycleTierFilter = f;
         saveState();
@@ -2645,19 +2834,48 @@
       updateQuickBuyCalc();
     });
     ['qb-currency', 'qb-amount', 'qb-price'].forEach((id) => $(id).addEventListener('input', updateQuickBuyCalc));
+    const fallbackTranchePcts = [15, 20, 25, 25, 15];
     document.querySelectorAll('button[data-qb-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        tgHapticImpact('light');
         const p = btn.getAttribute('data-qb-preset');
         const asset = baseConfig.assets.find((x) => x.symbol === $('qb-symbol').value);
-        const budget = state.capitalVnd * (getWeight(asset) / 100);
+        const budget = asset ? state.capitalVnd * (getWeight(asset) / 100) : 0;
         $('qb-currency').value = 'VND';
-        if (p === 'tranche1') $('qb-amount').value = Math.round(budget * 0.15);
-        else if (p === 'tranche2') $('qb-amount').value = Math.round(budget * 0.20);
-        else if (p === '5m') $('qb-amount').value = 5000000;
+        const trancheMatch = /^tranche([1-5])$/.exec(p || '');
+        if (trancheMatch) {
+          const idx = Number(trancheMatch[1]) - 1;
+          const pct = Number(baseConfig?.tranches?.[idx]?.pct) || fallbackTranchePcts[idx];
+          $('qb-amount').value = Math.round(budget * (pct / 100));
+          const noteEl = $('qb-note');
+          if (noteEl && (!noteEl.value.trim() || /^Đợt [1-5]/.test(noteEl.value.trim()))) {
+            noteEl.value = `Đợt ${idx + 1} (${pct}%)`;
+          }
+        } else if (p === '5m') $('qb-amount').value = 5000000;
         else if (p === '10m') $('qb-amount').value = 10000000;
         else if (p === '20m') $('qb-amount').value = 20000000;
         updateQuickBuyCalc();
       });
+    });
+    $('qb-copy-usdt')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (!(qbCalcState.usd > 0)) {
+        reportQbCopy(btn, false, 'Nhập số tiền trước');
+        return;
+      }
+      const val = qbCalcState.usd.toFixed(2);
+      const ok = await copyTextWithFallback(val);
+      reportQbCopy(btn, ok, ok ? `Đã copy! (${val} USDT)` : 'Copy thất bại');
+    });
+    $('qb-copy-qty')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (!(qbCalcState.qty > 0)) {
+        reportQbCopy(btn, false, 'Nhập số tiền & giá trước');
+        return;
+      }
+      const val = formatBinanceQty(qbCalcState.qty);
+      const ok = await copyTextWithFallback(val);
+      reportQbCopy(btn, ok, ok ? `Đã copy! (${val} ${qbCalcState.symbol})` : 'Copy thất bại');
     });
 
     $('qb-form').addEventListener('submit', (e) => {
@@ -2679,6 +2897,7 @@
       };
       state.trades.unshift(trade);
       saveState();
+      tgHapticNotify('success');
       $('quick-buy-dialog').close();
       renderAll();
       showBuyToast(trade);
@@ -2697,10 +2916,11 @@
         lastSavedTrade.price,
         Number(lastSavedTrade.qty.toFixed(6)),
       ].join('\t');
-      try {
-        await navigator.clipboard.writeText(tsv);
+      const ok = await copyTextWithFallback(tsv);
+      if (ok) {
+        tgHapticNotify('success');
         $('buy-toast-msg').textContent = '✅ Đã copy! Mở tab Nhat_Ky_Giao_Dich trên Google Sheets và bấm Ctrl+V vào ô cột A.';
-      } catch (_) {}
+      }
     });
 
     // Tab 4 ledger form (Amount + Price -> auto qty)
@@ -2730,6 +2950,7 @@
       $('t-note').value = '';
       updateLedgerFormPreview();
       saveState();
+      tgHapticNotify('success');
       renderAll();
       showBuyToast(trade);
     });
@@ -2760,6 +2981,7 @@
     $('tp-target').addEventListener('change', () => renderSimAndTP(computeHoldingsMap()));
     const presets = { bear: [0.6, 0.3, 0.2, 30], conservative: [2.5, 4.0, 5.5, 20], base: [3.5, 6.5, 10.0, 15], super: [4.5, 10.5, 16.0, 10] };
     document.querySelectorAll('button[data-preset]').forEach((b) => b.addEventListener('click', () => {
+      tgHapticImpact('light');
       const [c, l, m, f] = presets[b.getAttribute('data-preset')];
       $('sim-core').value = c; $('sim-large').value = l; $('sim-mid').value = m; $('sim-fail').value = f;
       renderSimAndTP(computeHoldingsMap());
@@ -2767,6 +2989,7 @@
 
     // Telegram preview & backup
     document.querySelectorAll('button[data-preview]').forEach((b) => b.addEventListener('click', () => {
+      tgHapticImpact('light');
       state.previewType = b.getAttribute('data-preview');
       document.querySelectorAll('button[data-preview]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       const fb = $('telegram-copy-feedback');
@@ -2777,11 +3000,12 @@
     if (copyPreviewBtn) {
       copyPreviewBtn.addEventListener('click', async () => {
         const fb = $('telegram-copy-feedback');
-        try {
-          await navigator.clipboard.writeText(lastTelegramCopyText);
+        const ok = await copyTextWithFallback(lastTelegramCopyText);
+        if (ok) {
+          tgHapticNotify('success');
           if (fb) fb.textContent = '✅ Đã sao chép báo cáo Telegram!';
-        } catch (_) {
-          if (fb) fb.textContent = '⚠️ Trình duyệt chặn clipboard — hãy bôi đen sao chép trực tiếp.';
+        } else if (fb) {
+          fb.textContent = '⚠️ Trình duyệt chặn clipboard — hãy bôi đen sao chép trực tiếp.';
         }
       });
     }
@@ -2790,14 +3014,17 @@
       tgPreviewEl.addEventListener('click', (e) => {
         const qbBtn = e.target.closest('[data-tg-qb]');
         if (qbBtn) {
+          tgHapticImpact('light');
           openQuickBuy(qbBtn.getAttribute('data-tg-qb'));
           return;
         }
         if (e.target.closest('[data-tg-qb-default]')) {
+          tgHapticImpact('light');
           openQuickBuy('SOL');
           return;
         }
         if (e.target.closest('[data-tg-open-cycle]')) {
+          tgHapticImpact('light');
           const cycleTab = $('tab-cycle');
           if (cycleTab) cycleTab.click();
           else if (activateTabById) activateTabById('tab-cycle');
@@ -2806,10 +3033,13 @@
     }
     $('btn-copy-secret').addEventListener('click', async () => {
       const payload = JSON.stringify(buildPrivateOverrideJson(computeHoldingsMap()));
-      try {
-        await navigator.clipboard.writeText(payload);
+      const ok = await copyTextWithFallback(payload);
+      if (ok) {
+        tgHapticNotify('success');
         $('copy-feedback').textContent = '✅ Đã sao chép! Dán vào GitHub Repo -> Settings -> Secrets -> Actions -> PORTFOLIO_OVERRIDE_JSON.';
-      } catch (_) { $('copy-feedback').textContent = payload; }
+      } else {
+        $('copy-feedback').textContent = payload;
+      }
     });
     $('btn-export-backup').addEventListener('click', () => {
       const a = document.createElement('a');
@@ -2837,8 +3067,10 @@
       cycle: 'tab-cycle',
       portfolio: 'tab-portfolio',
       va: 'tab-va',
+      tranches: 'tab-va',
       ledger: 'tab-ledger',
       sim: 'tab-sim',
+      tp: 'tab-sim',
       telegram: 'tab-telegram',
     };
     if (tabParam && validTabs[tabParam] && activateTabById) {
@@ -2852,7 +3084,8 @@
     const buySym = params.get('buy');
     const buyPrice = params.get('price');
     if (buySym) {
-      openQuickBuy(buySym.toUpperCase(), buyPrice ? Number(buyPrice) : undefined);
+      const parsedPx = buyPrice ? Number(buyPrice) : NaN;
+      openQuickBuy(buySym.toUpperCase(), Number.isFinite(parsedPx) && parsedPx > 0 ? parsedPx : undefined);
     } else if (params.get('action') === 'buy') {
       openQuickBuy('SOL');
     }
