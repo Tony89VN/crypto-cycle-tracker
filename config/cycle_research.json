@@ -1,0 +1,596 @@
+{
+  "version": "1.0",
+  "meta": {
+    "asOfDate": "2026-12-25",
+    "cycleHorizon": "2027-2029",
+    "nextHalvingEstimate": "2028-04",
+    "timeFallbackDate": "2027-09-30",
+    "currentPhaseId": "phase1",
+    "disclaimerVi": "Mô hình kịch bản tham khảo dựa trên dữ liệu chu kỳ lịch sử (2015–2026) và kiểm chứng trần vốn hóa để hỗ trợ kỷ luật cá nhân — KHÔNG phải lời khuyên đầu tư tài chính và KHÔNG cam kết lợi nhuận tương lai.",
+    "methodologyNoteVi": "Mọi bội số được tính động theo giá thị trường trực tiếp (hoặc giá vốn gom chuẩn 5 Đợt theo trung bình điều hòa 20% Thăm dò / 40% Chính / 40% Sâu) và kiểm chứng vốn hóa theo nguồn cung lưu hành dự phóng năm 2028–2029. Không tạo dữ liệu chu kỳ giả cho coin mới (SUI 2023, HYPE 11/2024).",
+    "blendedTrancheWeights": {
+      "probe": 0.2,
+      "main": 0.4,
+      "deep": 0.4
+    }
+  },
+  "strategicTiers": [
+    {
+      "id": "core",
+      "labelEn": "Core Anchor",
+      "labelVi": "Mỏ neo Core",
+      "shape": "circle",
+      "colorVar": "--tier-core",
+      "roleVi": "Thanh khoản sâu nhất, bảo vệ vốn trong bear market và là chỉ báo kích hoạt giải ngân 5 đợt."
+    },
+    {
+      "id": "large",
+      "labelEn": "Large-Cap Growth",
+      "labelVi": "Large-Cap Tăng trưởng",
+      "shape": "square",
+      "colorVar": "--tier-large",
+      "roleVi": "Đầu tàu dòng tiền tổ chức/ETF và hệ sinh thái lớn khi chu kỳ xoay vòng sang Pha 3."
+    },
+    {
+      "id": "beta",
+      "labelEn": "Mid-Cap High-Beta",
+      "labelVi": "Mid-Cap Bật mạnh",
+      "shape": "diamond",
+      "colorVar": "--tier-beta",
+      "roleVi": "Chiết khấu sâu (-88% đến -92%) và vốn hóa dưới $3B tạo độ lồi cao (8x–18x) ở Altseason."
+    },
+    {
+      "id": "watch",
+      "labelEn": "Overheated / Special-Risk",
+      "labelVi": "Nóng / Đặc biệt",
+      "shape": "triangle",
+      "colorVar": "--tier-watch",
+      "roleVi": "Định giá đang nóng hoặc có rủi ro mở khóa/pháp lý cao — kiên nhẫn chờ chiết khấu, tuyệt đối không FOMO."
+    }
+  ],
+  "historicalBtcCycles": [
+    {
+      "id": "cycle_1",
+      "labelVi": "Chu kỳ 1 (2015–2017)",
+      "period": "2015–2017",
+      "halvingDate": "2016-07-09",
+      "troughDate": "2015-01",
+      "troughUsd": 170,
+      "peakDate": "2017-12",
+      "peakUsd": 19783,
+      "troughToPeakMult": 116.4,
+      "halvingToPeakMonths": 17.5,
+      "bearDrawdownPct": -84.1,
+      "bearBottomUsd": 3148,
+      "isProjected": false,
+      "altHighlightVi": "Thị trường sơ khai, thanh khoản mỏng; ICO & ETH bùng nổ từ nền vốn hóa rất nhỏ.",
+      "noteVi": "Lợi suất cực lớn (~116x) do quy mô vốn hóa ban đầu chỉ vài tỷ USD; sau đỉnh giảm -84.1% trong ~365 ngày."
+    },
+    {
+      "id": "cycle_2",
+      "labelVi": "Chu kỳ 2 (2018–2021)",
+      "period": "2018–2021",
+      "halvingDate": "2020-05-11",
+      "troughDate": "2018-12",
+      "troughUsd": 3148,
+      "peakDate": "2021-11",
+      "peakUsd": 69000,
+      "troughToPeakMult": 21.9,
+      "halvingToPeakMonths": 18.0,
+      "bearDrawdownPct": -77.6,
+      "bearBottomUsd": 15479,
+      "isProjected": false,
+      "altHighlightVi": "Bơm thanh khoản hậu COVID, DeFi Summer & L1 mới (SOL, NEAR, HBAR) tạo sóng Altseason diện rộng.",
+      "noteVi": "Hiệu ứng lợi suất giảm dần rõ rệt (~21.9x); sau đỉnh giảm -77.6% trong ~376 ngày."
+    },
+    {
+      "id": "cycle_3",
+      "labelVi": "Chu kỳ 3 (2022–2025/26)",
+      "period": "2022–2025/26",
+      "halvingDate": "2024-04-19",
+      "troughDate": "2022-11",
+      "troughUsd": 15479,
+      "peakDate": "2025-10",
+      "peakUsd": 126080,
+      "troughToPeakMult": 8.1,
+      "halvingToPeakMonths": 17.5,
+      "bearDrawdownPct": -67.6,
+      "bearBottomUsd": 40790,
+      "isOngoingBear": true,
+      "isProjected": false,
+      "altHighlightVi": "Spot BTC ETF dẫn sóng; Altseason phân hóa mạnh theo doanh thu thực & narrative (SOL 37.5x, RAY 64.8x, HYPE 25.7x, ZEC 105x).",
+      "noteVi": "Đáy gần nhất ghi nhận ~$40,790 (05/12/2026, -67.6% từ ATH) — chưa xác nhận đáy cuối của bear market."
+    },
+    {
+      "id": "cycle_4",
+      "labelVi": "Chu kỳ 4 (2026–2029 Dự phóng)",
+      "period": "2026–2029",
+      "halvingDate": "2028-04",
+      "troughDate": "Q4/2026 – Q2/2027?",
+      "troughUsd": 38180,
+      "peakDate": "Q2–Q4/2029 (Dự phóng)",
+      "peakUsd": 172700,
+      "troughToPeakMult": 4.5,
+      "projectedRangeVi": "BTC ~3.5x–6.0x từ đáy (~2.6x–4.8x từ Spot) • Alt chọn lọc 4x–18x",
+      "halvingToPeakMonths": 16.5,
+      "bearDrawdownPct": -60.9,
+      "bearBottomUsd": 40790,
+      "isProjected": true,
+      "altHighlightVi": "Kỳ vọng thực tế theo vốn hóa lớn hơn (~$1T BTC); lợi thế nằm ở kỷ luật gom 5 đợt & chọn đúng Alt cung sạch.",
+      "noteVi": "Mốc quan trọng: Time-based Fallback 30/09/2027, Halving ~04/2028, vùng phân phối 12–18 tháng sau Halving (2029)."
+    }
+  ],
+  "rotationPhases": [
+    {
+      "id": "phase1",
+      "order": 1,
+      "window": "Q4/2026 – 30/09/2027",
+      "titleVi": "Pha 1: Tích lũy Đáy Bear",
+      "status": "active",
+      "indicatorsVi": "BTC giảm -55% đến -75% từ ATH • Fear & Greed <= 25 • BTC.D cao (52%–62%)",
+      "capitalFlowVi": "Tiền thông minh gom dần BTC/ETH & Alt chiết khấu sâu; dòng tiền hoảng loạn rời các Alt yếu.",
+      "rulesVi": [
+        "Giải ngân kỷ luật Đợt 1 → Đợt 4 theo vùng BTC ($48k → <=$30k); chỉ bấm mua mã có đèn 1D Xanh + lọc 4H.",
+        "Giữ trần SOL + RAY <= 15% (chế độ 40/60) và ZEC <= 3%–5%; đứng ngoài tuyệt đối HYPE/ZEC khi còn đèn Đỏ.",
+        "Hạn Time-based Fallback: 30/09/2027 nếu giá không thủng về Đợt 4."
+      ],
+      "focusSymbols": ["BTC", "ETH", "LINK", "NEAR", "HBAR", "SOL", "SUI"],
+      "actionTab": "tab-va",
+      "actionLabelVi": "Mở Lộ trình 5 Đợt 2027"
+    },
+    {
+      "id": "phase2",
+      "order": 2,
+      "window": "Q4/2027 – Q2/2028",
+      "titleVi": "Pha 2: Phục hồi Sớm & Tiền Halving",
+      "status": "upcoming",
+      "indicatorsVi": "BTC lấy lại EMA200 1D • BTC.D tăng (58%–65%) • Mốc Fallback 30/09/2027 → Halving 04/2028",
+      "capitalFlowVi": "Dòng tiền ETF & tổ chức chảy vào BTC trước; nhiều Mid-Cap đi ngang hoặc chạy chậm hơn BTC.",
+      "rulesVi": [
+        "Kích hoạt Đợt 5 (15% dự phòng) theo breakout hoặc DCA đều 6 tháng từ 10/2027 – 03/2028 trước Halving 04/2028.",
+        "Hoàn tất 100% vị thế trước Halving; kiểm tra tái cân bằng khi tỷ trọng lệch >= 5%.",
+        "Tuân thủ pháp lý VN (NQ 05/2025, NĐ 284/2026, NĐ 427/2026): rà soát lưu ký & niêm yết sàn nội địa."
+      ],
+      "focusSymbols": ["BTC", "ETH", "SOL", "XRP"],
+      "actionTab": "tab-portfolio",
+      "actionLabelVi": "Mở Phân bổ & Rủi ro"
+    },
+    {
+      "id": "phase3",
+      "order": 3,
+      "window": "Q3/2028 – Q1/2029",
+      "titleVi": "Pha 3: Mở rộng Bull & Xoay vòng Large-Cap",
+      "status": "upcoming",
+      "indicatorsVi": "BTC vượt ATH cũ $126k • BTC.D tạo đỉnh & giảm (< 54%) • ETH/BTC đảo chiều tăng",
+      "capitalFlowVi": "Lợi nhuận từ BTC xoay vòng sang ETH và nhóm Large-Cap thanh khoản sâu (SOL, LINK, XRP, HYPE).",
+      "rulesVi": [
+        "Bắt đầu chốt lời Nấc 1–2 (2x–3x Core, 2x–4x Altcoin) để hoàn 100% vốn gốc an toàn.",
+        "Có thể trích 15%–25% lãi Core xoay sang Large/Mid-Cap còn dư địa nếu ETH/BTC xác nhận đảo chiều.",
+        "Tuyệt đối không dùng đòn bẩy vay thêm khi thị trường bắt đầu hưng phấn."
+      ],
+      "focusSymbols": ["ETH", "SOL", "LINK", "XRP", "HYPE"],
+      "actionTab": "tab-sim",
+      "actionLabelVi": "Mở Stress-Test & Chốt lời"
+    },
+    {
+      "id": "phase4",
+      "order": 4,
+      "window": "Q2/2029 – Q4/2029",
+      "titleVi": "Pha 4: Altseason Cao trào & Phân phối",
+      "status": "upcoming",
+      "indicatorsVi": "BTC.D < 48% • Fear & Greed > 80–85 kéo dài • Retail FOMO • BTC tuần gãy EMA21",
+      "capitalFlowVi": "Dòng tiền đầu cơ đổ mạnh vào Mid-Cap High-Beta (RAY, SUI, NEAR, HBAR) tạo sóng parabol cuối.",
+      "rulesVi": [
+        "Thực thi dứt khoát Thang Chốt lời Nấc 3–5 (4x–7x Core; 7x–18x Altcoin), chỉ giữ tối đa 10% moonbag.",
+        "Chốt mạnh RAY, SUI, NEAR, HBAR, ZEC trước vì biên độ sập sau đỉnh lịch sử tới -85% đến -95%.",
+        "Kích hoạt 4 chỉ báo đỉnh (MVRV nóng, F&G > 85, FOMO đại chúng, BTC tuần thủng EMA21) → rút về Stablecoin/VND."
+      ],
+      "focusSymbols": ["RAY", "SUI", "NEAR", "HBAR", "ZEC"],
+      "actionTab": "tab-sim",
+      "actionLabelVi": "Mở Bậc thang Chốt lời"
+    }
+  ],
+  "coins": {
+    "BTC": {
+      "categoryVi": "Digital Gold / Tài sản Vĩ mô",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 4)",
+      "strategicTier": "core",
+      "reboundScore": 5.5,
+      "riskScore": 2.5,
+      "athUsd": 126080,
+      "athDate": "2025-10-06",
+      "priorCyclePeakUsd": 126080,
+      "priorCyclePeakDate": "2025-10-06",
+      "priorCycleLowUsd": 15479,
+      "priorCycleMult": 8.1,
+      "priorCycleHistoryVi": "Lợi suất giảm dần qua 3 chu kỳ: ~116x (2015–17) → ~21.9x (2018–21) → ~8.1x (2022–25: $15.5k → $126.1k).",
+      "circSupplyNow": 20124391,
+      "maxSupply": 21000000,
+      "circPctNow": 95.8,
+      "estCircSupply2028": 20450000,
+      "unlockRiskVi": "Thấp (95.8% đã khai thác)",
+      "scenarios": {
+        "conservative": { "targetUsd": 128300, "estMcapB": 2624 },
+        "base": { "targetUsd": 172700, "estMcapB": 3532 },
+        "bull": { "targetUsd": 236900, "estMcapB": 4844 }
+      },
+      "catalystsVi": [
+        "Halving tháng 04/2028 (cắt phần thưởng khối 3.125 → 1.5625 BTC)",
+        "Dòng tiền Spot ETF tổ chức toàn cầu & ngân quỹ doanh nghiệp",
+        "Nguồn cung gần như cố định (95.8% đã lưu hành)"
+      ],
+      "risksVi": [
+        "Quy mô vốn hóa ~$1T giới hạn bội số cực đại (không thực tế nếu kỳ vọng 10x)",
+        "Suy thoái vĩ mô kéo dài hoặc dòng vốn ETF rút ròng trong năm 2027"
+      ],
+      "strategicRoleVi": "Mỏ neo bảo vệ vốn & thước đo giải ngân 5 đợt (25% ở chế độ 40/60).",
+      "entryDisciplineVi": "Gom thăm dò <= $48k, mua chính <= $42k, mua sâu <= $32k; chốt bậc thang 2x–7x.",
+      "labelOffset": { "dx": 10, "dy": -10 }
+    },
+    "ETH": {
+      "categoryVi": "Smart Contract L1 / RWA & Stablecoin",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 4)",
+      "strategicTier": "core",
+      "reboundScore": 6.2,
+      "riskScore": 3.5,
+      "athUsd": 4946.05,
+      "athDate": "2025-08-24",
+      "priorCyclePeakUsd": 4946.05,
+      "priorCyclePeakDate": "2025-08-24",
+      "priorCycleLowUsd": 881,
+      "priorCycleMult": 5.6,
+      "priorCycleHistoryVi": "Tăng ~60x (2018–21) → ~5.6x (2022–25: $881 → $4,946); hiện chiết khấu sâu gần -68% từ ATH 2025.",
+      "circSupplyNow": 122335083,
+      "maxSupply": null,
+      "circPctNow": 100.0,
+      "estCircSupply2028": 123000000,
+      "unlockRiskVi": "Thấp (100% lưu hành)",
+      "scenarios": {
+        "conservative": { "targetUsd": 4383, "estMcapB": 539 },
+        "base": { "targetUsd": 6575, "estMcapB": 809 },
+        "bull": { "targetUsd": 9393, "estMcapB": 1155 }
+      },
+      "catalystsVi": [
+        "Nâng cấp Glamsterdam (01/2027) & EIP-8288/leanPCS tối ưu thực thi",
+        "Spot ETH ETF tích hợp lợi suất Staking thu hút dòng vốn tổ chức",
+        "Hạ tầng thanh toán chủ đạo cho Stablecoin & tài sản thực (RWA)"
+      ],
+      "risksVi": [
+        "Doanh thu phí L1 bị phân mảnh sang các mạng Layer-2",
+        "Cạnh tranh thị phần ứng dụng từ SOL và SUI; cặp ETH/BTC hồi chậm"
+      ],
+      "strategicRoleVi": "Cửa ngõ dẫn sóng Pha 3 (ETH/BTC đảo chiều tăng là tín hiệu mở màn Altseason).",
+      "entryDisciplineVi": "Đang nằm trong vùng mua thăm dò <= $1,580; tăng tỷ trọng tại $1,350 và $1,050.",
+      "labelOffset": { "dx": 10, "dy": -10 }
+    },
+    "SOL": {
+      "categoryVi": "High-Speed L1 / DeFi & Consumer",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 3)",
+      "strategicTier": "large",
+      "reboundScore": 7.8,
+      "riskScore": 5.5,
+      "athUsd": 293.31,
+      "athDate": "2025-01-19",
+      "priorCyclePeakUsd": 295.0,
+      "priorCyclePeakDate": "2025-01-19",
+      "priorCycleLowUsd": 7.86,
+      "priorCycleMult": 37.5,
+      "priorCycleHistoryVi": "Hồi sinh mạnh ~37.5x từ đáy FTX ($7.86 tháng 12/2022 → $295 tháng 01/2025); đã sạch áp lực thanh lý FTX.",
+      "circSupplyNow": 596582371,
+      "maxSupply": null,
+      "circPctNow": 93.2,
+      "estCircSupply2028": 650000000,
+      "unlockRiskVi": "Thấp–TB (~93.2% lưu hành, lạm phát staking ~4–5%/năm)",
+      "scenarios": {
+        "conservative": { "targetUsd": 215, "estMcapB": 140 },
+        "base": { "targetUsd": 369, "estMcapB": 240 },
+        "bull": { "targetUsd": 553, "estMcapB": 360 }
+      },
+      "catalystsVi": [
+        "Dẫn đầu dòng tiền Spot Altcoin ETF cùng XRP từ năm 2026",
+        "Thanh khoản DEX, ứng dụng tiêu dùng & cổ phiếu token hóa hàng đầu",
+        "Cung lưu hành sạch (~93%), không còn áp lực xả lớn từ tài sản FTX"
+      ],
+      "risksVi": [
+        "Vốn hóa hiện ~$36.7B nên không thể lặp lại 37x như chu kỳ 2022–2025",
+        "Tương quan rất cao với RAY — bắt buộc giữ tổng SOL + RAY <= 15% (chế độ 40/60)",
+        "Rủi ro đòn bẩy kho bạc doanh nghiệp SOL nếu giá thủng sâu $44"
+      ],
+      "strategicRoleVi": "Đầu tàu tăng trưởng Large-Cap Altcoin — cân bằng tốt giữa thanh khoản sâu và độ bật 6x–9x.",
+      "entryDisciplineVi": "Chờ chỉnh về <= $60 để thăm dò; tích lũy chính ở $50 và mạnh tay tại <= $35.",
+      "labelOffset": { "dx": 10, "dy": -10 }
+    },
+    "LINK": {
+      "categoryVi": "Hạ tầng Oracle & Liên chuỗi RWA/CCIP",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 3)",
+      "strategicTier": "large",
+      "reboundScore": 7.5,
+      "riskScore": 5.0,
+      "athUsd": 52.7,
+      "athDate": "2021-05-09",
+      "priorCyclePeakUsd": 30.81,
+      "priorCyclePeakDate": "2024-12-13",
+      "priorCycleLowUsd": 4.98,
+      "priorCycleMult": 6.2,
+      "priorCycleHistoryVi": "Đạt ATH $52.70 (05/2021); chu kỳ 2022–25 bật 6.2x ($4.98 → $30.81) nhưng chưa vượt ATH 2021.",
+      "circSupplyNow": 778099970,
+      "maxSupply": 1000000000,
+      "circPctNow": 77.8,
+      "estCircSupply2028": 850000000,
+      "unlockRiskVi": "Trung bình (77.8% lưu hành; team mở khóa 10–21M/quý)",
+      "scenarios": {
+        "conservative": { "targetUsd": 27.7, "estMcapB": 23.5 },
+        "base": { "targetUsd": 47.5, "estMcapB": 40.4 },
+        "bull": { "targetUsd": 75.2, "estMcapB": 63.9 }
+      },
+      "catalystsVi": [
+        "Tiêu chuẩn Oracle/CCIP kết nối SWIFT, ngân hàng & hệ sinh thái RWA",
+        "Chainlink Reserve (Payment Abstraction) chuyển doanh thu thành cầu mua LINK",
+        "Chiết khấu sâu -85% từ ATH 2021 và -74% từ đỉnh 12/2024"
+      ],
+      "risksVi": [
+        "Team giải ngân định kỳ 10–21M LINK/quý tạo lực cản cung ngắn hạn",
+        "Không phá được ATH 2021 trong chu kỳ 2024–2025; tương quan cao với ETH"
+      ],
+      "strategicRoleVi": "Large-Cap hạ tầng phòng thủ — xác suất sống sót rất cao, biên an toàn tốt ở vùng $5–$8.",
+      "entryDisciplineVi": "Gom dần trong vùng thăm dò <= $8.0, mua chính <= $6.8, mua sâu <= $5.0.",
+      "labelOffset": { "dx": -12, "dy": -12 }
+    },
+    "XRP": {
+      "categoryVi": "Thanh toán Xuyên biên giới & Spot ETF",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 4)",
+      "strategicTier": "large",
+      "reboundScore": 6.5,
+      "riskScore": 5.0,
+      "athUsd": 3.65,
+      "athDate": "2025-07-17",
+      "priorCyclePeakUsd": 3.65,
+      "priorCyclePeakDate": "2025-07-17",
+      "priorCycleLowUsd": 0.287,
+      "priorCycleMult": 12.7,
+      "priorCycleHistoryVi": "Tăng ~12.7x ($0.287 tháng 06/2022 → $3.65 tháng 07/2025) sau khi gỡ vướng pháp lý SEC & ra mắt Spot ETF.",
+      "circSupplyNow": 63746614746,
+      "maxSupply": 100000000000,
+      "circPctNow": 63.7,
+      "estCircSupply2028": 68000000000,
+      "unlockRiskVi": "Trung bình (63.7% lưu hành; escrow phân phối đều)",
+      "scenarios": {
+        "conservative": { "targetUsd": 2.43, "estMcapB": 165.5 },
+        "base": { "targetUsd": 3.89, "estMcapB": 264.8 },
+        "bull": { "targetUsd": 5.68, "estMcapB": 386.1 }
+      },
+      "catalystsVi": [
+        "Dòng tiền Spot XRP ETF tại Mỹ (~978M XRP đã gom)",
+        "Khung pháp lý minh bạch nhất nhóm Altcoin — thuận lợi niêm yết sàn cấp phép VN",
+        "Đã điều chỉnh sâu -77.8% trong hơn 500 ngày từ đỉnh 07/2025"
+      ],
+      "risksVi": [
+        "Trần vốn hóa nặng: đã ~$51.7B (#6), lên $5.68 (7x) cần ~$386B mcap",
+        "Nguồn cung escrow ~36% còn lại tạo áp lực bán đều khi giá tăng"
+      ],
+      "strategicRoleVi": "Large-Cap thanh khoản & pháp lý an toàn — giúp giảm rủi ro hủy niêm yết cho nhánh Altcoin.",
+      "entryDisciplineVi": "Chờ giá hồi về <= $0.78 để thăm dò; vùng gom chính $0.65 và sâu <= $0.45.",
+      "labelOffset": { "dx": 10, "dy": 14 }
+    },
+    "HYPE": {
+      "categoryVi": "Perp DEX & Trading Layer-1",
+      "maturityVi": "Chu kỳ 1 (Ra mắt 11/2024)",
+      "strategicTier": "watch",
+      "reboundScore": 6.0,
+      "riskScore": 8.0,
+      "athUsd": 97.96,
+      "athDate": "2026-09-23",
+      "priorCyclePeakUsd": 97.96,
+      "priorCyclePeakDate": "2026-09-23",
+      "priorCycleLowUsd": 3.81,
+      "priorCycleMult": 25.7,
+      "priorCycleHistoryVi": "Mới ra mắt 11/2024 (chưa có lịch sử chu kỳ trước). Bùng nổ 25.7x ($3.81 → $97.96 ngày 23/09/2026) ngược sóng bear.",
+      "circSupplyNow": 235094894,
+      "maxSupply": 1000000000,
+      "circPctNow": 24.8,
+      "estCircSupply2028": 550000000,
+      "unlockRiskVi": "Rất cao (chỉ 24.8% lưu hành; FDV ~$66.8B; unlock hàng tháng lớn)",
+      "scenarios": {
+        "conservative": { "targetUsd": 141, "estMcapB": 77.5 },
+        "base": { "targetUsd": 247, "estMcapB": 135.6 },
+        "bull": { "targetUsd": 423, "estMcapB": 232.4 }
+      },
+      "catalystsVi": [
+        "Doanh thu giao dịch phái sinh on-chain thực dẫn đầu toàn thị trường",
+        "Assistance Fund mua lại HYPE liên tục từ phí sàn",
+        "Ứng cử viên tăng trưởng nổi bật của thế hệ L1 giao dịch mới"
+      ],
+      "risksVi": [
+        "FDV đã ở mức ~$66.8B trong khi mới chỉ 24.8% cung lưu hành — pha loãng rất mạnh tới 2028",
+        "Mới giảm -28.1% từ ATH (nông nhất danh mục) và có lịch unlock đội ngũ 10–14M HYPE/đợt",
+        "Mua đuổi ở ~$70 chỉ còn dư địa Cơ sở ~3.5x; nhưng nếu chờ về $30–$45 sẽ mở khóa 6.3x–10.9x"
+      ],
+      "strategicRoleVi": "Siêu tăng trưởng chu kỳ mới NHƯNG đang quá nóng — đứng ngoài kiên nhẫn chờ rũ sau unlock.",
+      "entryDisciplineVi": "Tuyệt đối KHÔNG mua đuổi > $58; chỉ giải ngân từng phần khi về $45 và $30 sau các đợt unlock.",
+      "labelOffset": { "dx": -12, "dy": -12 }
+    },
+    "SUI": {
+      "categoryVi": "High-Performance Move Layer-1",
+      "maturityVi": "Chu kỳ 2 (Ra mắt 2023)",
+      "strategicTier": "beta",
+      "reboundScore": 8.6,
+      "riskScore": 7.5,
+      "athUsd": 5.35,
+      "athDate": "2025-01-04",
+      "priorCyclePeakUsd": 5.35,
+      "priorCyclePeakDate": "2025-01-04",
+      "priorCycleLowUsd": 0.365,
+      "priorCycleMult": 14.7,
+      "priorCycleHistoryVi": "Ra mắt năm 2023 (chưa trải qua chu kỳ 2021). Chu kỳ đầu tăng 14.7x ($0.365 → $5.35 tháng 01/2025), nay chiết khấu -89.1%.",
+      "circSupplyNow": 4159640599,
+      "maxSupply": 10000000000,
+      "circPctNow": 41.6,
+      "estCircSupply2028": 6200000000,
+      "unlockRiskVi": "Cao (41.6% lưu hành; unlock đều ~43–55M SUI/tháng)",
+      "scenarios": {
+        "conservative": { "targetUsd": 2.92, "estMcapB": 18.1 },
+        "base": { "targetUsd": 5.26, "estMcapB": 32.6 },
+        "bull": { "targetUsd": 8.77, "estMcapB": 54.4 }
+      },
+      "catalystsVi": [
+        "Chiết khấu sâu -89.1% từ ATH với vốn hóa hiện chỉ ~$2.43B (về lại ATH đã ~9.15x)",
+        "Bước vào Chu kỳ 2 — giai đoạn tăng trưởng chín muồi thường thấy của L1 thế hệ mới",
+        "Kiến trúc Move thực thi song song được định vị là đối trọng chính của Solana"
+      ],
+      "risksVi": [
+        "Áp lực mở khóa tuyến tính hàng tháng (mới 41.6% cung lưu hành trên tổng 10B)",
+        "TVL DeFi cần phục hồi thực chất để duy trì định giá trên $30B mcap"
+      ],
+      "strategicRoleVi": "Mũi nhọn tăng trưởng Mid-Cap L1 bất đối xứng (9x–15x từ Spot; 13.5x–22.5x nếu gom vùng sâu).",
+      "entryDisciplineVi": "Ưu tiên giải ngân sau ngày unlock đầu tháng ở vùng <= $0.58; gom mạnh tại $0.45 và $0.30.",
+      "labelOffset": { "dx": 10, "dy": -10 }
+    },
+    "NEAR": {
+      "categoryVi": "AI Agents & Chain Abstraction L1",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 3)",
+      "strategicTier": "beta",
+      "reboundScore": 8.2,
+      "riskScore": 6.8,
+      "athUsd": 20.44,
+      "athDate": "2022-01-16",
+      "priorCyclePeakUsd": 9.01,
+      "priorCyclePeakDate": "2024-03-15",
+      "priorCycleLowUsd": 0.97,
+      "priorCycleMult": 9.3,
+      "priorCycleHistoryVi": "Tăng 38.8x (2020–22 lên $20.44) → 9.3x (2023–24: $0.97 → $9.01); từng bật lên $6.03 giữa bear tháng 10/2026.",
+      "circSupplyNow": 1315296440,
+      "maxSupply": null,
+      "circPctNow": 100.0,
+      "estCircSupply2028": 1400000000,
+      "unlockRiskVi": "Thấp (~100% lưu hành, Mcap/FDV = 1.0, đã giảm nửa lạm phát)",
+      "scenarios": {
+        "conservative": { "targetUsd": 9.04, "estMcapB": 12.7 },
+        "base": { "targetUsd": 17.0, "estMcapB": 23.7 },
+        "bull": { "targetUsd": 28.3, "estMcapB": 39.6 }
+      },
+      "catalystsVi": [
+        "Gần như 100% nguồn cung đã mở khóa (không còn bóng ma VC cliff unlock)",
+        "Đã cắt giảm một nửa lạm phát tokenomics (~5% → ~2.5%)",
+        "Đón đầu siêu xu hướng Crypto × AI Agents & Chain Abstraction 2027–2029"
+      ],
+      "risksVi": [
+        "Chưa phá lại được ATH 2022 ($20.44) trong chu kỳ 2024–2025",
+        "Cạnh tranh khốc liệt ở cả mảng L1 lẫn hạ tầng AI-crypto"
+      ],
+      "strategicRoleVi": "Mid-Cap có cấu trúc cung sạch nhất nhóm High-Beta — phù hợp tích lũy sớm ngay vùng mua hiện tại.",
+      "entryDisciplineVi": "Gom thăm dò <= $2.30, mua chính <= $1.80 và gom mạnh ở vùng sâu <= $1.20.",
+      "labelOffset": { "dx": -12, "dy": -12 }
+    },
+    "HBAR": {
+      "categoryVi": "Enterprise Hashgraph & RWA",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 3)",
+      "strategicTier": "beta",
+      "reboundScore": 8.0,
+      "riskScore": 7.0,
+      "athUsd": 0.5692,
+      "athDate": "2021-09-15",
+      "priorCyclePeakUsd": 0.401,
+      "priorCyclePeakDate": "2025-01-17",
+      "priorCycleLowUsd": 0.0358,
+      "priorCycleMult": 11.2,
+      "priorCycleHistoryVi": "Tăng 57.7x (2020–21 lên $0.569) → 11.2x (2022–25: $0.0358 → $0.401 tháng 01/2025); nay giảm -91.6% từ ATH.",
+      "circSupplyNow": 44348259335,
+      "maxSupply": 50000000000,
+      "circPctNow": 88.7,
+      "estCircSupply2028": 47000000000,
+      "unlockRiskVi": "Thấp (88.7% đã lưu hành — phần lớn pha loãng đã qua)",
+      "scenarios": {
+        "conservative": { "targetUsd": 0.24, "estMcapB": 11.3 },
+        "base": { "targetUsd": 0.408, "estMcapB": 19.2 },
+        "bull": { "targetUsd": 0.672, "estMcapB": 31.6 }
+      },
+      "catalystsVi": [
+        "88.7% nguồn cung đã lưu hành — không còn áp lực xả nặng như giai đoạn 2021–2023",
+        "Chiết khấu sâu -91.6% từ ATH với vốn hóa ~$2.13B (về đỉnh 01/2025 đã ~8.4x)",
+        "Hội đồng doanh nghiệp lớn (IBM, Google...) & câu chuyện RWA/ETF doanh nghiệp"
+      ],
+      "risksVi": [
+        "Thanh khoản sổ lệnh mỏng hơn nhóm Top 10 (cần đặt lệnh Limit)",
+        "Doanh thu phí mạng thực còn thấp so với vốn hóa; phụ thuộc sóng retail pha cuối"
+      ],
+      "strategicRoleVi": "Đòn bẩy Mid-Cap cung đã sạch — độ bật tốt ở Pha 4 Altseason mà ít bị pha loãng.",
+      "entryDisciplineVi": "Đặt Limit mua thăm dò <= $0.050, mua chính <= $0.040, gom sâu <= $0.028.",
+      "labelOffset": { "dx": 10, "dy": 14 }
+    },
+    "RAY": {
+      "categoryVi": "Solana AMM DEX & Launchpad",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 3)",
+      "strategicTier": "beta",
+      "reboundScore": 9.0,
+      "riskScore": 9.0,
+      "athUsd": 16.83,
+      "athDate": "2021-09-12",
+      "priorCyclePeakUsd": 8.68,
+      "priorCyclePeakDate": "2025-01-23",
+      "priorCycleLowUsd": 0.134,
+      "priorCycleMult": 64.8,
+      "priorCycleHistoryVi": "Sập -99.2% sau FTX ($16.83 → $0.134) rồi bật cực mạnh 64.8x lên $8.68 (01/2025); vốn hóa hiện chỉ ~$358M.",
+      "circSupplyNow": 270093440,
+      "maxSupply": 555000000,
+      "circPctNow": 48.7,
+      "estCircSupply2028": 275000000,
+      "unlockRiskVi": "Trung bình (Team/Seed đã hết vesting; 283M treasury chưa khóa cứng)",
+      "scenarios": {
+        "conservative": { "targetUsd": 6.63, "estMcapB": 1.82 },
+        "base": { "targetUsd": 13.26, "estMcapB": 3.65 },
+        "bull": { "targetUsd": 23.87, "estMcapB": 6.56 }
+      },
+      "catalystsVi": [
+        "Vốn hóa nhỏ nhất danh mục (~$358M) — độ đàn hồi cực đại (10x chỉ cần $3.65B mcap)",
+        "12% phí giao dịch dùng để buyback RAY (>30% cung lưu hành trong ví buyback)",
+        "Vesting Team/Seed đã kết thúc từ 02/2024; mở rộng giao dịch cổ phiếu token hóa"
+      ],
+      "risksVi": [
+        "Biên độ sập lịch sử -90% đến -99.2% trong bear market",
+        "Cạnh tranh thị phần gay gắt với PumpSwap, Orca, Meteora trên hệ Solana",
+        "Ví treasury/partnership (~283M RAY) chưa khóa cố định & thanh khoản mỏng"
+      ],
+      "strategicRoleVi": "Động cơ đột biến 10x–18x+ của danh mục — bắt buộc khóa trần <= 4%–5% (và SOL+RAY <= 15%).",
+      "entryDisciplineVi": "Chờ về <= $1.25 để thăm dò, mua chính $0.90, sâu $0.55; chốt lời sớm mạnh tay ở Pha 4.",
+      "labelOffset": { "dx": -12, "dy": -12 }
+    },
+    "ZEC": {
+      "categoryVi": "Privacy Coin (zk-SNARKs / 21M Cap)",
+      "maturityVi": "Đa chu kỳ (Chu kỳ 4)",
+      "strategicTier": "watch",
+      "reboundScore": 4.5,
+      "riskScore": 9.2,
+      "athUsd": 3191.93,
+      "athDate": "2016-10-28",
+      "athNoteVi": "Mốc $3,191.93 (10/2016) là đỉnh nhiễu lúc mới khởi chạy nguồn cung siêu nhỏ; phép tính 'Về Đỉnh cũ' dùng đỉnh thanh khoản thực $1,693.20 (25/09/2026).",
+      "priorCyclePeakUsd": 1693.2,
+      "priorCyclePeakDate": "2026-09-25",
+      "priorCycleLowUsd": 16.08,
+      "priorCycleMult": 105.3,
+      "priorCycleHistoryVi": "Giảm -95.7% về $16.08 (07/2024) rồi bùng nổ ngược sóng ~105x lên $1,693.20 (25/09/2026); hiện vẫn ~$814 ($13.9B mcap).",
+      "circSupplyNow": 17100747,
+      "maxSupply": 21000000,
+      "circPctNow": 81.4,
+      "estCircSupply2028": 18200000,
+      "unlockRiskVi": "Thấp về cung (81.4% đã khai thác) — NHƯNG rủi ro pháp lý rất cao",
+      "scenarios": {
+        "conservative": { "targetUsd": 1221, "estMcapB": 22.2 },
+        "base": { "targetUsd": 2279, "estMcapB": 41.5 },
+        "bull": { "targetUsd": 4069, "estMcapB": 74.1 }
+      },
+      "catalystsVi": [
+        "Tổng cung cứng 21M kiểu Bitcoin & chu kỳ Halving 4 năm (kế tiếp ~11/2028)",
+        "Phục hưng nhu cầu quyền riêng tư on-chain (Shielded Pool tăng mạnh)",
+        "Đã chứng minh sức bật ngược sóng 105x giai đoạn 2024–2026"
+      ],
+      "risksVi": [
+        "RỦI RO PHÁP LÝ TRỰC DIỆN: EU cấm sàn cung cấp privacy coin từ 10/07/2027; nguy cơ cao sàn VN 2027 không niêm yết",
+        "Vốn hóa đã phình lên ~$13.9B (+50x từ đáy 2024) — rủi ro điều chỉnh -50% đến -70% về $250–$420",
+        "Mua đuổi ở ~$814 chỉ có dư địa Cơ sở ~2.8x trong khi rủi ro hủy niêm yết cực lớn"
+      ],
+      "strategicRoleVi": "Kèo vệ tinh ngược sóng tỷ trọng nhỏ nhất (trần <= 3%–5%). Đứng ngoài tuyệt đối khi trên $480.",
+      "entryDisciplineVi": "KHÔNG mua đuổi > $480; chỉ cân nhắc khi chiết khấu về $250–$420 VÀ xác minh được giao dịch hợp pháp tại VN.",
+      "labelOffset": { "dx": -14, "dy": 16 }
+    }
+  }
+}

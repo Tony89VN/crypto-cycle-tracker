@@ -74,11 +74,12 @@
     <!-- Accessible Tablist -->
     <div class="tablist" role="tablist" aria-label="Chức năng phân tích và quản lý danh mục">
       <button type="button" role="tab" id="tab-tech" aria-selected="true">1. Kỹ thuật (EMA • Vol • OB • OI) &amp; Mua nhanh</button>
-      <button type="button" role="tab" id="tab-portfolio" aria-selected="false">2. Phân bổ 11 Mã &amp; Rủi ro</button>
-      <button type="button" role="tab" id="tab-va" aria-selected="false">3. Giải ngân Vùng giá 2027</button>
-      <button type="button" role="tab" id="tab-ledger" aria-selected="false">4. Nhật ký Mua / Bán</button>
-      <button type="button" role="tab" id="tab-sim" aria-selected="false">5. Stress-Test &amp; Chốt lời</button>
-      <button type="button" role="tab" id="tab-telegram" aria-selected="false">6. Telegram &amp; GitHub Sync</button>
+      <button type="button" role="tab" id="tab-cycle" aria-selected="false">2. Chu kỳ &amp; Chiến lược</button>
+      <button type="button" role="tab" id="tab-portfolio" aria-selected="false">3. Phân bổ 11 Mã &amp; Rủi ro</button>
+      <button type="button" role="tab" id="tab-va" aria-selected="false">4. Giải ngân Vùng giá 2027</button>
+      <button type="button" role="tab" id="tab-ledger" aria-selected="false">5. Nhật ký Mua / Bán</button>
+      <button type="button" role="tab" id="tab-sim" aria-selected="false">6. Stress-Test &amp; Chốt lời</button>
+      <button type="button" role="tab" id="tab-telegram" aria-selected="false">7. Telegram &amp; GitHub Sync</button>
     </div>
 
     <!-- TAB 1: TECHNICAL SIGNALS (EMA, VOL, OB, OI, TREND, BUY/WAIT ZONES, QUICK BUY) -->
@@ -120,7 +121,224 @@
       </div>
     </section>
 
-    <!-- TAB 2: PORTFOLIO & ALLOCATION -->
+    <!-- TAB 2: CYCLE REBOUND POTENTIAL & VISUAL STRATEGY HUB -->
+    <section role="tabpanel" id="panel-cycle" aria-labelledby="tab-cycle" hidden>
+      <div class="panel-inner">
+        <div id="cycle-load-error" class="alert-box warn" role="alert" hidden>
+          Không thể tải tệp dữ liệu chu kỳ (<code>config/cycle_research.json</code>). Các tab khác vẫn hoạt động bình thường — hãy kiểm tra kết nối mạng hoặc bấm <strong>↻ Cập nhật</strong>.
+        </div>
+
+        <div id="cycle-content" class="cycle-stack">
+          <!-- 1. Disclaimer & Live Macro Context -->
+          <div id="cycle-disclaimer" class="alert-box cycle-disclaimer-box" role="note">
+            <div class="cycle-disclaimer-main">
+              <span aria-hidden="true" class="cycle-note-icon">⚠️</span>
+              <div>
+                <strong id="cycle-disclaimer-text">Mô hình kịch bản tham khảo dựa trên dữ liệu chu kỳ lịch sử (2015–2026) để hỗ trợ kỷ luật cá nhân — KHÔNG phải lời khuyên đầu tư tài chính và KHÔNG cam kết lợi nhuận tương lai.</strong>
+                <div id="cycle-methodology-note" class="muted" style="margin-top:3px;"></div>
+              </div>
+            </div>
+            <div id="cycle-macro-badges" class="btn-row" style="margin-top:8px;">
+              <span id="cycle-badge-btcdd" class="badge mono">BTC cách ATH: --</span>
+              <span id="cycle-badge-fng" class="badge mono">F&amp;G: --</span>
+              <span id="cycle-badge-btcd" class="badge mono">BTC.D: --</span>
+              <span id="cycle-badge-phase" class="badge ok">Pha 1: Tích lũy Đáy Bear</span>
+              <span id="cycle-freshness-badge" class="badge">Đang đồng bộ giá...</span>
+            </div>
+          </div>
+
+          <!-- 2. Strategy Control Bar & Interactive Portfolio Simulator -->
+          <div id="cycle-strategy-sim" class="card">
+            <div class="cycle-sim-header">
+              <div>
+                <h2 style="margin:0;">Bộ Mô Phỏng Chiến Lược &amp; Bội Số Danh Mục (2027–2029)</h2>
+                <p id="cycle-sim-mode-note" class="muted" style="margin:4px 0 0;">Đồng bộ trực tiếp với chế độ, vốn VND và tỷ trọng trên thanh tiêu đề.</p>
+              </div>
+              <div class="cycle-sim-controls">
+                <div class="cycle-ctrl-group">
+                  <span class="cycle-ctrl-label">Kịch bản chu kỳ:</span>
+                  <div class="segmented" role="group" aria-label="Chọn kịch bản chu kỳ">
+                    <button type="button" data-cycle-scenario="conservative" aria-pressed="false">Thận trọng</button>
+                    <button type="button" data-cycle-scenario="base" aria-pressed="true">Cơ sở</button>
+                    <button type="button" data-cycle-scenario="bull" aria-pressed="false">Lạc quan</button>
+                  </div>
+                </div>
+                <div class="cycle-ctrl-group">
+                  <span class="cycle-ctrl-label">Giá vốn vào lệnh:</span>
+                  <div class="segmented" role="group" aria-label="Chọn cách tính giá vốn">
+                    <button type="button" data-cycle-entry="spot" aria-pressed="true">Giá hiện tại (Spot)</button>
+                    <button type="button" data-cycle-entry="blended" aria-pressed="false">Gom kỷ luật 5 Đợt</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="cycle-weight-alert" class="alert-box warn" style="margin-top:10px;" hidden></div>
+
+            <div class="kpi-grid" style="margin-top:12px;">
+              <div class="kpi-box cycle-kpi-highlight">
+                <div class="muted">Bội số Đỉnh dự kiến (Danh mục)</div>
+                <div id="cycle-sim-mult" class="kpi-val mono">0.00x</div>
+                <div id="cycle-sim-mult-sub" class="muted">--</div>
+              </div>
+              <div class="kpi-box">
+                <div class="muted">Giá trị dự kiến (VND)</div>
+                <div id="cycle-sim-val-vnd" class="kpi-val mono">0 tr VND</div>
+                <div id="cycle-sim-profit-sub" class="muted mono">--</div>
+              </div>
+              <div class="kpi-box">
+                <div class="muted">Thực nhận sau Thang Chốt lời (5 nấc)</div>
+                <div id="cycle-sim-realized-mult" class="kpi-val mono">0.00x</div>
+                <div id="cycle-sim-realized-sub" class="muted">Chốt dần + trailing stop 70%</div>
+              </div>
+              <div class="kpi-box">
+                <div class="muted">Đèn tín hiệu 1D hôm nay</div>
+                <div id="cycle-sim-signals" class="kpi-val mono">--</div>
+                <div class="muted">Chỉ giải ngân mã đèn Xanh 🟢</div>
+              </div>
+            </div>
+
+            <div id="cycle-sim-reality" class="alert-box cycle-reality-box" style="margin-top:12px;"></div>
+
+            <div style="margin-top:12px;">
+              <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <span class="muted"><strong>Phân bổ Tỷ trọng vs. Đóng góp Giá trị theo 4 Tầng Chiến lược</strong></span>
+                <button type="button" id="btn-cycle-open-sim" class="cycle-link-btn">Mở Stress-Test tùy chỉnh &amp; Bậc chốt lời →</button>
+              </div>
+              <div id="cycle-tier-bar" class="cycle-tier-wrap"></div>
+            </div>
+          </div>
+
+          <!-- 3. Historical BTC Cycle Timeline & Diminishing Returns -->
+          <div class="card">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;">
+              <h2 style="margin:0;">Đối Chiếu 4 Chu Kỳ Bitcoin (2015–2029) &amp; Hiệu Ứng Lợi Suất Giảm Dần</h2>
+              <span class="muted">Thang logarit giúp quan sát rõ biên độ 116x → 21.9x → 8.1x → Dự phóng 2027–2029</span>
+            </div>
+            <figure class="cycle-figure">
+              <svg id="cycle-timeline-svg" class="cycle-svg" viewBox="0 0 880 270" role="img" aria-describedby="cycle-timeline-desc">
+                <title>Biểu đồ 4 chu kỳ Bitcoin 2015–2029 và vị trí hiện tại</title>
+              </svg>
+              <figcaption id="cycle-timeline-desc" class="muted" style="margin-top:6px;">
+                Mỗi chu kỳ mới có bội số đỉnh BTC giảm dần do vốn hóa lớn hơn (~116x → ~21.9x → ~8.1x). Đáy bear lịch sử thường giảm -68% đến -84% trước khi tăng mạnh 12–18 tháng sau Halving.
+              </figcaption>
+            </figure>
+
+            <details class="cycle-sub-details" style="margin-top:10px;">
+              <summary>Xem bảng số liệu đối chiếu 4 chu kỳ lịch sử (2015–2029)</summary>
+              <div class="table-wrapper" tabindex="0" role="region" aria-label="Bảng đối chiếu 4 chu kỳ lịch sử Bitcoin" style="margin-top:8px;">
+                <table class="stack-mobile">
+                  <thead>
+                    <tr>
+                      <th>Chu kỳ</th>
+                      <th>Halving</th>
+                      <th class="num">Đáy → Đỉnh BTC</th>
+                      <th class="num">Bội số BTC</th>
+                      <th class="num">Sụt giảm Bear</th>
+                      <th>Đặc điểm dòng tiền &amp; Altcoin</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cycle-history-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+
+          <!-- 4. Risk vs Rebound Quadrant Scatter SVG + Selected Coin Spotlight -->
+          <div class="cycle-scatter-grid">
+            <div class="card" style="min-width:0;">
+              <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px;">
+                <h2 style="margin:0;">Bản Đồ Rủi Ro vs. Tiềm Năng Bật Tăng (11 Coin)</h2>
+                <span id="cycle-scatter-subtitle" class="muted">Trục Y thay đổi theo kịch bản &amp; giá vốn</span>
+              </div>
+              <figure class="cycle-figure">
+                <svg id="cycle-scatter-svg" class="cycle-svg" viewBox="0 0 640 380" role="img" aria-describedby="cycle-scatter-desc">
+                  <title>Biểu đồ phân tán Rủi ro (trục X) và Bội số bật tăng dự kiến (trục Y) cho 11 đồng coin</title>
+                </svg>
+                <figcaption id="cycle-scatter-desc" class="muted" style="margin-top:6px;">
+                  Chọn (hoặc nhấn phím Enter/Space trên) bất kỳ điểm coin nào để xem chi tiết bên cạnh. Kích thước điểm tỷ lệ với % tỷ trọng danh mục.
+                </figcaption>
+              </figure>
+              <div class="cycle-legend" aria-label="Chú giải 4 tầng chiến lược">
+                <span class="cycle-legend-item"><span class="tier-glyph tier-core" aria-hidden="true">●</span> Mỏ neo Core</span>
+                <span class="cycle-legend-item"><span class="tier-glyph tier-large" aria-hidden="true">■</span> Large-Cap Tăng trưởng</span>
+                <span class="cycle-legend-item"><span class="tier-glyph tier-beta" aria-hidden="true">◆</span> Mid-Cap Bật mạnh</span>
+                <span class="cycle-legend-item"><span class="tier-glyph tier-watch" aria-hidden="true">▲</span> Nóng / Đặc biệt</span>
+              </div>
+              <div id="cycle-scatter-missing" class="muted" style="margin-top:6px;" hidden></div>
+            </div>
+
+            <div id="cycle-coin-spotlight" class="card cycle-spotlight-card" aria-live="polite">
+              <div class="muted">Chọn một đồng coin trên biểu đồ để xem phân tích nhanh.</div>
+            </div>
+          </div>
+
+          <!-- 5. Live Coin Rebound Range Chart & Sortable Matrix -->
+          <div class="card" style="min-width:0;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px;">
+              <div>
+                <h2 id="cycle-rebound-title" style="margin:0;">Ma Trận Bật Tăng 2027–2029 &amp; Kiểm Chứng Vốn Hóa</h2>
+                <div class="muted">Nhấp tiêu đề cột để sắp xếp • Dải ngang hiển thị đồng nhất từ Thận trọng → Cơ sở → Lạc quan kèm vạch Đỉnh cũ</div>
+              </div>
+            </div>
+
+            <div class="traffic-bar" role="group" aria-label="Lọc đồng coin theo tầng chiến lược">
+              <button type="button" class="traffic-chip" data-cycle-tier-filter="all" aria-pressed="true">Tất cả (11)</button>
+              <button type="button" class="traffic-chip" data-cycle-tier-filter="core" aria-pressed="false"><span class="tier-glyph tier-core" aria-hidden="true">●</span> Core</button>
+              <button type="button" class="traffic-chip" data-cycle-tier-filter="large" aria-pressed="false"><span class="tier-glyph tier-large" aria-hidden="true">■</span> Large-Cap</button>
+              <button type="button" class="traffic-chip" data-cycle-tier-filter="beta" aria-pressed="false"><span class="tier-glyph tier-beta" aria-hidden="true">◆</span> Mid-Cap Bật mạnh</button>
+              <button type="button" class="traffic-chip" data-cycle-tier-filter="watch" aria-pressed="false"><span class="tier-glyph tier-watch" aria-hidden="true">▲</span> Nóng / Đặc biệt</button>
+              <button type="button" class="traffic-chip" data-cycle-tier-filter="alts" aria-pressed="false">Chỉ 9 Altcoin</button>
+              <button type="button" class="traffic-chip signal-green" data-cycle-tier-filter="green" aria-pressed="false">🟢 Đang vùng mua</button>
+            </div>
+
+            <div id="cycle-status-live" role="status" class="visually-hidden"></div>
+
+            <div tabindex="0" role="region" aria-labelledby="cycle-rebound-title" class="table-wrapper">
+              <table id="cycle-rebound-table" class="stack-mobile">
+                <caption class="visually-hidden">Bảng so sánh tiềm năng bật tăng 2027–2029, kiểm chứng vốn hóa 2028–2029 và mức độ rủi ro của 11 đồng coin</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" data-type="string"><button type="button" class="sort-btn" data-cycle-sort="symbol" aria-description="Sortable">Mã &amp; Tầng <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" data-type="number"><button type="button" class="sort-btn" data-cycle-sort="signal" aria-description="Sortable">Giá &amp; Đèn 1D <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" data-type="number"><button type="button" class="sort-btn" data-cycle-sort="athMult" aria-description="Sortable">Về Đỉnh cũ <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" data-type="number" aria-sort="descending"><button type="button" class="sort-btn" data-cycle-sort="activeMult" aria-description="Sortable">Dải bật tăng (x) <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" data-type="number"><button type="button" class="sort-btn" data-cycle-sort="mcap" aria-description="Sortable">Mcap 28–29 &amp; % Cung <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" data-type="number"><button type="button" class="sort-btn" data-cycle-sort="risk" aria-description="Sortable">Rủi ro <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" data-type="number"><button type="button" class="sort-btn" data-cycle-sort="weight" aria-description="Sortable">% DM <span class="sort-ind" aria-hidden="true"></span></button></th>
+                    <th scope="col" class="center">Hành động</th>
+                  </tr>
+                </thead>
+                <tbody id="cycle-rebound-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 6. 2026–2029 4-Phase Rotation & Execution Roadmap -->
+          <div class="card">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px;">
+              <h2 style="margin:0;">Lộ Trình Xoay Vòng Dòng Tiền &amp; Thực Thi 4 Pha (2026–2029)</h2>
+              <span class="muted">Mốc kỷ luật: Fallback 30/09/2027 • Halving 04/2028 • Giới hạn SOL+RAY &lt;= 15%, ZEC &lt;= 3–5%</span>
+            </div>
+            <div id="cycle-roadmap" class="roadmap-grid"></div>
+          </div>
+
+          <!-- 7. Expandable Coin Strategy & Thesis Cards -->
+          <section class="card" aria-labelledby="cycle-cards-heading">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+              <div>
+                <h2 id="cycle-cards-heading" style="margin:0;">Luận Điểm Chu Kỳ, Rủi Ro &amp; Kỷ Luật Từng Đồng Coin (11 Mã)</h2>
+                <div class="muted">Mở nhiều thẻ cùng lúc để đối chiếu; tự động hiển thị bội số cá nhân khi bạn đã ghi lệnh mua thật.</div>
+              </div>
+              <button type="button" id="btn-cycle-toggle-all" aria-expanded="false">Mở rộng tất cả</button>
+            </div>
+            <div id="cycle-coin-cards" class="cycle-cards-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PORTFOLIO & ALLOCATION -->
     <section role="tabpanel" id="panel-portfolio" aria-labelledby="tab-portfolio" hidden>
       <div class="panel-inner">
         <div id="risk-alerts" class="alert-list"></div>
@@ -391,14 +609,21 @@
 
           <div class="card" style="display:flex;flex-direction:column;gap:10px;min-width:0;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
-              <h2 style="margin:0;">Xem trước Báo cáo Telegram (EMA • Vol • OB • OI)</h2>
+              <h2 style="margin:0;">Xem trước Giao diện Telegram (iPhone/iPad)</h2>
               <div class="segmented" role="group" aria-label="Loại báo cáo xem trước">
                 <button type="button" data-preview="daily" aria-pressed="true">Ngày</button>
                 <button type="button" data-preview="weekly" aria-pressed="false">Tuần</button>
                 <button type="button" data-preview="monthly" aria-pressed="false">Tháng</button>
               </div>
             </div>
-            <pre id="telegram-preview" class="preview-box"></pre>
+            <div class="tg-preview-toolbar">
+              <span id="telegram-preview-meta" class="badge mono">-- tin nhắn • -- ký tự</span>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="btn-copy-telegram-preview">📋 Sao chép báo cáo</button>
+                <span id="telegram-copy-feedback" class="muted" role="status" style="font-size:0.78rem;"></span>
+              </div>
+            </div>
+            <div id="telegram-preview" class="tg-preview-stack" aria-live="polite"></div>
           </div>
         </div>
       </div>

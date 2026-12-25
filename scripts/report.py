@@ -13,6 +13,7 @@ import datetime as dt
 import html
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -23,6 +24,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT_DIR / "config" / "portfolio.json"
+CYCLE_RESEARCH_PATH = ROOT_DIR / "config" / "cycle_research.json"
 DEFAULT_WEB_APP_URL = "https://tony89vn.github.io/crypto-cycle-tracker/"
 ICT = dt.timezone(dt.timedelta(hours=7))
 
@@ -85,6 +87,23 @@ def load_config(config_path: Path = CONFIG_PATH) -> dict[str, Any]:
         except json.JSONDecodeError as exc:
             print(f"[WARN] Invalid PORTFOLIO_OVERRIDE_JSON secret, using default config: {exc}", file=sys.stderr)
     return cfg
+
+
+def load_cycle_research(path: Path = CYCLE_RESEARCH_PATH) -> dict[str, Any] | None:
+    """Load shared cycle_research.json; return None gracefully if absent or invalid."""
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return data
+        print(f"[WARN] Unexpected structure in {path}, falling back to None.", file=sys.stderr)
+        return None
+    except FileNotFoundError:
+        print(f"[WARN] Missing {path}, falling back to basic report without cycle research.", file=sys.stderr)
+        return None
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"[WARN] Failed to load {path}: {exc}", file=sys.stderr)
+        return None
 
 
 def compute_ema(values: list[float], period: int) -> float | None:
@@ -502,8 +521,13 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
     return prices, macro
 
 
+def esc_html(val: Any) -> str:
+    """Escape text for Telegram HTML (never emitting raw &, <, > outside tags)."""
+    return html.escape(str(val), quote=False)
+
+
 def fmt_usd(price: float | None) -> str:
-    if price is None:
+    if price is None or price < 0:
         return "--"
     if price >= 1000:
         return f"${price:,.0f}"
@@ -512,6 +536,81 @@ def fmt_usd(price: float | None) -> str:
     if price >= 0.5:
         return f"${price:,.3f}"
     return f"${price:,.4f}"
+
+
+def fmt_px_short(price: float | None) -> str:
+    """Compact <=5-char ASCII price for narrow iPhone <pre> tables."""
+    if price is None or price <= 0:
+        return "--"
+    if price >= 100_000:
+        return f"{price / 1000:.0f}k"
+    if price >= 10_000:
+        return f"{price / 1000:.1f}k"
+    if price >= 1_000:
+        return f"{price / 1000:.2f}k"
+    if price >= 100:
+        return f"{price:.0f}"
+    if price >= 10:
+        return f"{price:.1f}"
+    if price >= 0.5:
+        return f"{price:.2f}"
+    if price >= 0.01:
+        return f"{price:.3f}"
+    return f"{price:.4f}"[:5]
+
+
+def fmt_mult_short(mult: float | None) -> str:
+    """Compact <=4-char multiple for narrow iPhone <pre> tables (e.g. 18x, 10x, 9.0x)."""
+    if mult is None or mult <= 0:
+        return "--"
+    if round(mult, 1) >= 10.0:
+        return f"{round(mult):.0f}x"
+    return f"{mult:.1f}x"
+
+
+def fmt_mult_1d(mult: float | None) -> str:
+    """One-decimal multiple for portfolio summary tables (e.g. 5.3x, 12.1x)."""
+    if mult is None or mult <= 0:
+        return "--"
+    return f"{mult:.1f}x"
+
+
+def make_bar(
+    value: float,
+    max_value: float,
+    width: int = 5,
+    fill: str = "▓",
+    empty: str = "░",
+) -> str:
+    """Return a fixed-width Unicode block bar clamped to [0, 1]."""
+    if width <= 0:
+        return ""
+    if max_value <= 0:
+        return empty * width
+    ratio = max(0.0, min(1.0, float(value) / float(max_value)))
+    filled = int(round(ratio * width))
+    filled = max(0, min(width, filled))
+    return (fill * filled) + (empty * (width - filled))
+
+
+def make_upside_bar(base_mult: float | None, width: int = 5) -> str:
+    """Dynamic 5-cell upside bar scaled to live base multiple."""
+    if base_mult is None or base_mult <= 0:
+        return "░" * width
+    if width == 5:
+        bm = round(base_mult, 1)
+        if bm >= 10.0:
+            filled = 5
+        elif bm >= 7.5:
+            filled = 4
+        elif bm >= 5.5:
+            filled = 3
+        elif bm >= 3.5:
+            filled = 2
+        else:
+            filled = 1
+        return ("▓" * filled) + ("░" * (5 - filled))
+    return make_bar(base_mult, 10.0, width=width)
 
 
 def fmt_compact_usd(val: float | None) -> str:
@@ -533,7 +632,231 @@ def fmt_vnd_trieu(vnd: float) -> str:
     return f"{vnd / 1_000_000:,.1f} tr VND"
 
 
+def blended_entry_price(
+    buy_zones: dict[str, Any] | None,
+    weights: dict[str, float] | None = None,
+) -> float | None:
+    """Harmonic mean 5-tranche entry price: 1 / (0.2/probe + 0.4/main + 0.4/deep)."""
+    if not buy_zones:
+        return None
+    try:
+        probe = float(buy_zones.get("probe") or 0)
+        main = float(buy_zones.get("main") or 0)
+        deep = float(buy_zones.get("deep") or 0)
+    except (TypeError, ValueError):
+        return None
+    if probe <= 0 or main <= 0 or deep <= 0:
+        return None
+    w = weights or {"probe": 0.2, "main": 0.4, "deep": 0.4}
+    denom = float(w.get("probe", 0.2)) / probe + float(w.get("main", 0.4)) / main + float(w.get("deep", 0.4)) / deep
+    if denom <= 0:
+        return None
+    return 1.0 / denom
+
+
+def calc_realized_tp_mult(
+    peak_mult: float,
+    tp_mults: list[float] | None,
+    tp_sells: list[float] | None,
+) -> float:
+    """Realized portfolio multiple under 5-step TP ladder + 70% trailing stop on remaining."""
+    if peak_mult <= 0 or not tp_mults or not tp_sells:
+        return 0.0
+    sold_frac = 0.0
+    realized = 0.0
+    for m, s in zip(tp_mults, tp_sells):
+        mf = float(m)
+        frac = float(s) / 100.0
+        if mf > 0 and mf <= peak_mult:
+            realized += frac * mf
+            sold_frac += frac
+    remaining = max(0.0, 1.0 - sold_frac)
+    if remaining > 0:
+        realized += remaining * (0.70 * peak_mult)
+    return realized
+
+
+def _safe_mult(target_usd: float | None, entry_usd: float | None) -> float | None:
+    if target_usd is None or entry_usd is None:
+        return None
+    if target_usd <= 0 or entry_usd <= 0:
+        return None
+    return float(target_usd) / float(entry_usd)
+
+
+def _trigger_priority(code: str) -> int:
+    order = {
+        "buy_now": 0,
+        "buy_split_oversold": 1,
+        "buy_limit": 2,
+        "buy_ok": 3,
+        "buy_pullback": 4,
+        "buy_cautious": 5,
+        "wait_dip": 6,
+        "wait_hot": 7,
+        "stay_out": 8,
+    }
+    return order.get(code, 5)
+
+
+def compute_cycle_metrics(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    cycle_research: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Compute dynamic per-coin cycle rebound metrics and 40/60 vs 9-Alt portfolio multiples."""
+    cr = cycle_research if isinstance(cycle_research, dict) else {}
+    cr_coins = cr.get("coins") if isinstance(cr.get("coins"), dict) else {}
+    bw = (cr.get("meta") or {}).get("blendedTrancheWeights") if isinstance(cr.get("meta"), dict) else None
+    has_research = bool(cr_coins)
+
+    per_coin: dict[str, dict[str, Any]] = {}
+    tier_weights_4060 = {"core": 0, "large": 0, "beta": 0, "watch": 0}
+    tier_weights_9alt = {"core": 0, "large": 0, "beta": 0, "watch": 0}
+
+    for asset in cfg["assets"]:
+        sym = asset["symbol"]
+        pdata = prices.get(sym) or {}
+        raw_p = pdata.get("price")
+        live_p = float(raw_p) if (raw_p is not None and float(raw_p) > 0) else None
+        blended_p = blended_entry_price(asset.get("buyZones"), bw)
+
+        cinfo = cr_coins.get(sym) if isinstance(cr_coins.get(sym), dict) else {}
+        sc = cinfo.get("scenarios") if isinstance(cinfo.get("scenarios"), dict) else {}
+        cons_t = (sc.get("conservative") or {}).get("targetUsd")
+        base_t = (sc.get("base") or {}).get("targetUsd")
+        bull_t = (sc.get("bull") or {}).get("targetUsd")
+        prior_peak = cinfo.get("priorCyclePeakUsd")
+
+        spot_cons = _safe_mult(cons_t, live_p)
+        spot_base = _safe_mult(base_t, live_p)
+        spot_bull = _safe_mult(bull_t, live_p)
+        blended_cons = _safe_mult(cons_t, blended_p)
+        blended_base = _safe_mult(base_t, blended_p)
+        blended_bull = _safe_mult(bull_t, blended_p)
+
+        above_prior_peak = False
+        peak_recovery: float | None = None
+        if live_p and prior_peak and float(prior_peak) > 0:
+            if live_p >= float(prior_peak):
+                above_prior_peak = True
+                peak_recovery = live_p / float(prior_peak)
+            else:
+                peak_recovery = float(prior_peak) / live_p
+
+        fallback_tier = "core" if asset.get("tier") == "Core" else ("large" if asset.get("tier") == "Large-Cap" else "beta")
+        strat_tier = cinfo.get("strategicTier") if cinfo.get("strategicTier") in tier_weights_4060 else fallback_tier
+        tier_weights_4060[strat_tier] += int(asset.get("weight4060") or 0)
+        tier_weights_9alt[strat_tier] += int(asset.get("weight9Alt") or 0)
+
+        if live_p is not None:
+            ze = pdata.get("zoneEval") or evaluate_buy_wait_zones(live_p, asset["buyZones"], pdata.get("rsi14"))
+            t4 = pdata.get("trend4h") or classify_trend_4h(live_p, pdata.get("ema20_4h"), pdata.get("ema50_4h"), pdata.get("rsi14_4h"))
+        else:
+            ze = {"light": "yellow", "emoji": "🟡", "status": "unknown", "badge": "🟡 THIẾU GIÁ", "shortBadge": "🟡 CHỜ", "buyZoneText": "--", "waitZoneText": "--", "pctAboveProbe": 0.0}
+            t4 = {"code": "unknown", "label": "⚪ 4H chưa đủ dữ liệu"}
+        et = pdata.get("entryTrigger") or evaluate_entry_trigger(ze, t4, pdata.get("rsi14_4h"))
+
+        light = ze.get("light", "yellow")
+        light_rank = 0 if light == "green" else (1 if light == "yellow" else 2)
+        rebound_score = float(cinfo.get("reboundScore") or 0.0)
+        risk_score = float(cinfo.get("riskScore") or 5.0)
+        priority_key = (
+            light_rank,
+            _trigger_priority(et.get("code", "")),
+            -(spot_base or 0.0),
+            -rebound_score,
+        )
+
+        per_coin[sym] = {
+            "symbol": sym,
+            "asset": asset,
+            "priceData": pdata,
+            "coinInfo": cinfo,
+            "tier": strat_tier,
+            "reboundScore": rebound_score,
+            "riskScore": risk_score,
+            "livePrice": live_p,
+            "blendedPrice": blended_p,
+            "priorPeakUsd": float(prior_peak) if prior_peak else None,
+            "abovePriorPeak": above_prior_peak,
+            "peakRecoveryMult": peak_recovery,
+            "spotMults": {"conservative": spot_cons, "base": spot_base, "bull": spot_bull},
+            "blendedMults": {"conservative": blended_cons, "base": blended_base, "bull": blended_bull},
+            "circPctNow": cinfo.get("circPctNow"),
+            "unlockRiskVi": cinfo.get("unlockRiskVi", ""),
+            "zoneEval": ze,
+            "trend4h": t4,
+            "entryTrigger": et,
+            "priorityKey": priority_key,
+        }
+
+    def calc_portfolio(mode_key: str) -> dict[str, float]:
+        total_w = sum(float(a.get(mode_key) or 0) for a in cfg["assets"])
+        if total_w <= 0 or not has_research:
+            return {
+                "spotBase": 0.0,
+                "spotBull": 0.0,
+                "spotRealizedBase": 0.0,
+                "blendedBase": 0.0,
+                "blendedBull": 0.0,
+                "blendedRealizedBase": 0.0,
+                "blendedGainPct": 0.0,
+            }
+        sb = su = sr = bb = bu = br = 0.0
+        for a in cfg["assets"]:
+            w = float(a.get(mode_key) or 0) / total_w
+            if w <= 0:
+                continue
+            cm = per_coin[a["symbol"]]
+            m_sb = cm["spotMults"]["base"] or 0.0
+            m_su = cm["spotMults"]["bull"] or 0.0
+            m_bb = cm["blendedMults"]["base"] or 0.0
+            m_bu = cm["blendedMults"]["bull"] or 0.0
+            sb += w * m_sb
+            su += w * m_su
+            sr += w * calc_realized_tp_mult(m_sb, a.get("tpMultiples"), a.get("tpSellPcts"))
+            bb += w * m_bb
+            bu += w * m_bu
+            br += w * calc_realized_tp_mult(m_bb, a.get("tpMultiples"), a.get("tpSellPcts"))
+        gain_pct = ((bb - sb) / sb * 100.0) if sb > 0 else 0.0
+        return {
+            "spotBase": sb,
+            "spotBull": su,
+            "spotRealizedBase": sr,
+            "blendedBase": bb,
+            "blendedBull": bu,
+            "blendedRealizedBase": br,
+            "blendedGainPct": gain_pct,
+        }
+
+    sol_asset = next((a for a in cfg["assets"] if a["symbol"] == "SOL"), {})
+    ray_asset = next((a for a in cfg["assets"] if a["symbol"] == "RAY"), {})
+    zec_asset = next((a for a in cfg["assets"] if a["symbol"] == "ZEC"), {})
+
+    return {
+        "hasResearch": has_research,
+        "coins": per_coin,
+        "portfolio": {
+            "4060": calc_portfolio("weight4060"),
+            "9Alt": calc_portfolio("weight9Alt"),
+        },
+        "tierWeights": {
+            "4060": tier_weights_4060,
+            "9Alt": tier_weights_9alt,
+        },
+        "riskCaps": {
+            "solRay4060": int(sol_asset.get("weight4060", 0)) + int(ray_asset.get("weight4060", 0)),
+            "solRay9Alt": int(sol_asset.get("weight9Alt", 0)) + int(ray_asset.get("weight9Alt", 0)),
+            "zec4060": int(zec_asset.get("weight4060", 0)),
+            "zec9Alt": int(zec_asset.get("weight9Alt", 0)),
+        },
+    }
+
+
 def classify_buy_zone(price: float, zones: dict[str, float]) -> str | None:
+    if price is None or price <= 0:
+        return None
     if price <= zones["deep"]:
         return "🔴 VÙNG 3 (Chiết khấu sâu / Capitulation)"
     if price <= zones["main"]:
@@ -544,6 +867,8 @@ def classify_buy_zone(price: float, zones: dict[str, float]) -> str | None:
 
 
 def get_active_btc_tranche(btc_price: float, tranches: list[dict[str, Any]]) -> str:
+    if btc_price is None or btc_price <= 0:
+        return "Chưa có dữ liệu giá BTC"
     for t in tranches:
         bmin, bmax = t.get("btcMin"), t.get("btcMax")
         if bmin is None or bmax is None:
@@ -551,8 +876,8 @@ def get_active_btc_tranche(btc_price: float, tranches: list[dict[str, Any]]) -> 
         if bmin <= btc_price <= bmax:
             return f"{t['name']} ({t['pct']}% vốn)"
     if btc_price > 48000:
-        return "Ngoài vùng mua 2027 (> $48,000 — chờ chỉnh hoặc giữ hàng)"
-    return "Đợt 4 — Capitulation (< $30,000)"
+        return "Ngoài vùng (> $48k — chờ chỉnh)"
+    return "Đợt 4 — Capitulation (< $30k)"
 
 
 def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -568,16 +893,17 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
     for a in cfg["assets"]:
         sym = a["symbol"]
         w = a["weight4060"] if mode == "4060" else a["weight9Alt"]
-        p = prices[sym]["price"]
+        raw_p = (prices.get(sym) or {}).get("price")
+        p = float(raw_p) if (raw_p is not None and float(raw_p) > 0) else 0.0
         qty = float(a.get("holdingQty") or 0)
         entry = float(a.get("avgEntryUsd") or 0)
 
-        if w > 0:
+        if w > 0 and p > 0:
             z = classify_buy_zone(p, a["buyZones"])
             if z:
                 buy_zone_syms.append((sym, p, z))
 
-        if qty > 0 and entry > 0:
+        if qty > 0 and entry > 0 and p > 0:
             val_vnd = qty * p * fx
             cost_vnd = qty * entry * fx
             total_val_vnd += val_vnd
@@ -616,62 +942,560 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
     }
 
 
+def _short_trend_label(trend_dict: dict[str, str] | None) -> str:
+    raw = (trend_dict or {}).get("label", "--")
+    short = raw.split("(")[0].strip() if "(" in raw else raw
+    return esc_html(short)
+
+
 def format_coin_block(asset: dict[str, Any], p: dict[str, Any], report_type: str) -> str:
-    """Format a compact, high-signal technical block per coin with Traffic-Light signal."""
+    """Format a compact 4-line mobile technical card per coin preserving EMA20/4H/Vol/OB/OI/Trend."""
     sym = asset["symbol"]
-    ch = p["change30d"] if report_type == "monthly" else (p["change7d"] if report_type == "weekly" else p["change24h"])
+    ch = float(p.get("change30d", 0.0) if report_type == "monthly" else (p.get("change7d", 0.0) if report_type == "weekly" else p.get("change24h", 0.0)))
     ch_lbl = "30d" if report_type == "monthly" else ("7d" if report_type == "weekly" else "24h")
     ch_arrow = "▲" if ch >= 0 else "▼"
 
-    ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], asset["buyZones"], p.get("rsi14"))
+    raw_p = p.get("price")
+    live_p = float(raw_p) if (raw_p is not None and float(raw_p) > 0) else None
+    ze = (p.get("zoneEval") or evaluate_buy_wait_zones(live_p, asset["buyZones"], p.get("rsi14"))) if live_p else {"emoji": "🟡"}
     light_icon = ze.get("emoji", "🟡")
 
-    ema_str = f"1D EMA20 <code>{fmt_usd(p.get('ema20'))}</code> | 50 <code>{fmt_usd(p.get('ema50'))}</code> | 200 <code>{fmt_usd(p.get('ema200'))}</code>"
-    rsi1d = f"1D:<b>{p['rsi14']:.0f}</b>" if p.get("rsi14") is not None else ""
-    rsi4h = f"4H:<b>{p['rsi14_4h']:.0f}</b>" if p.get("rsi14_4h") is not None else ""
-    rsi_vals = " / ".join(x for x in (rsi1d, rsi4h) if x)
-    rsi_part = f" | RSI {rsi_vals}" if rsi_vals else ""
+    rsi_parts = []
+    if p.get("rsi14") is not None:
+        rsi_parts.append(f"1D:<b>{float(p['rsi14']):.0f}</b>")
+    if p.get("rsi14_4h") is not None:
+        rsi_parts.append(f"4H:<b>{float(p['rsi14_4h']):.0f}</b>")
+    rsi_str = f" | RSI {'/'.join(rsi_parts)}" if rsi_parts else ""
 
-    t4 = p.get("trend4h") or classify_trend_4h(p["price"], p.get("ema20_4h"), p.get("ema50_4h"), p.get("rsi14_4h"))
-    et = p.get("entryTrigger") or evaluate_entry_trigger(ze, t4, p.get("rsi14_4h"))
-    ema4h_str = f"4H EMA20 <code>{fmt_usd(p.get('ema20_4h'))}</code> | 50 <code>{fmt_usd(p.get('ema50_4h'))}</code> → {html.escape(t4.get('label', '--'))}"
-
+    ema_line = (
+        f"  1D EMA20/50/200: <code>{fmt_usd(p.get('ema20'))} / "
+        f"{fmt_usd(p.get('ema50'))} / {fmt_usd(p.get('ema200'))}</code>"
+    )
     vol_ratio = p.get("volRatio20d")
-    vol_tag = ""
-    if vol_ratio is not None:
-        if vol_ratio >= 1.5:
-            vol_tag = f" ({vol_ratio:.2f}x TB20 🔥)"
-        elif vol_ratio < 0.75:
-            vol_tag = f" ({vol_ratio:.2f}x TB20 yếu)"
-        else:
-            vol_tag = f" ({vol_ratio:.2f}x TB20)"
-    vol_str = f"Vol24h: <code>{fmt_compact_usd(p.get('vol24hUsd'))}</code>{vol_tag}"
+    vol_tag = f" ({float(vol_ratio):.1f}x)" if vol_ratio is not None else ""
+    ema4h_line = (
+        f"  4H EMA20/50: <code>{fmt_usd(p.get('ema20_4h'))} / "
+        f"{fmt_usd(p.get('ema50_4h'))}</code> · "
+        f"Vol24h: <code>{fmt_compact_usd(p.get('vol24hUsd'))}</code>{vol_tag}"
+    )
 
     ob = p.get("ob")
-    if ob:
-        wall_str = f" | Tường mua {fmt_usd(ob['buyWall'])} / bán {fmt_usd(ob['sellWall'])}" if ob.get("buyWall") and ob.get("sellWall") else ""
-        ob_str = f"OB: Mua <b>{ob['bidPct']:.0f}%</b> / Bán {ob['askPct']:.0f}%{wall_str}"
-    else:
-        ob_str = "OB: --"
-
-    oi_val = fmt_compact_usd(p.get("oiUsd"))
-    oi_src = f" ({p['oiSource']})" if p.get("oiSource") else ""
-    fund = p.get("fundingRatePct")
-    fund_str = f" | Fund: <code>{fund:+.4f}%</code>" if fund is not None else ""
-    oi_str = f"OI{oi_src}: <code>{oi_val}</code>{fund_str}"
-
-    trend_lbl = html.escape(p.get("trend", {}).get("label", "--"))
+    ob_str = f"OB: <b>{float(ob['bidPct']):.0f}</b>/{float(ob['askPct']):.0f}%" if ob else "OB: --"
+    oi_src = f"({esc_html(p['oiSource'])})" if p.get("oiSource") else ""
+    oi_str = f"OI{oi_src}: <code>{fmt_compact_usd(p.get('oiUsd'))}</code>"
+    trend_lbl = _short_trend_label(p.get("trend"))
 
     return "\n".join([
-        f"{light_icon} <b>{sym}</b>: <code>{fmt_usd(p['price'])}</code> ({ch_arrow} {ch_lbl}: <b>{fmt_pct(ch)}</b>){rsi_part}",
-        f"   • {ema_str}",
-        f"   • {ema4h_str}",
-        f"   • {vol_str} | {oi_str}",
-        f"   • {ob_str}",
-        f"   • Xu hướng: {trend_lbl}",
-        f"   • <b>{html.escape(ze['badge'])}</b> → {html.escape(et['label'])}",
-        f"   • Mua: <code>{html.escape(ze['buyZoneText'])}</code> | {html.escape(ze['waitZoneText'])}",
+        f"{light_icon} <b>{esc_html(sym)}</b> <code>{fmt_usd(live_p)}</code> ({ch_arrow} {fmt_pct(ch)} {ch_lbl}){rsi_str}",
+        ema_line,
+        ema4h_line,
+        f"  {ob_str} · {oi_str} · Xu hướng: {trend_lbl}",
     ])
+
+
+def _format_expandable_tech_sections(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    report_type: str,
+) -> list[str]:
+    """Return 2 collapsed <blockquote expandable> technical blocks (Core+Large-Cap and Mid-Cap)."""
+    core_large = [a for a in cfg["assets"] if a.get("tier") in ("Core", "Large-Cap")]
+    mid_cap = [a for a in cfg["assets"] if a.get("tier") == "Mid-Cap"]
+    lbl_tf = "30D" if report_type == "monthly" else ("7D" if report_type == "weekly" else "1D/4H")
+
+    blocks: list[str] = []
+    if core_large:
+        lines = [f"<blockquote expandable><b>📡 KỸ THUẬT {lbl_tf} — CORE &amp; LARGE-CAP ({len(core_large)} mã)</b>"]
+        for a in core_large:
+            lines.append(format_coin_block(a, prices.get(a["symbol"], {}), report_type))
+        lines[-1] = lines[-1] + "</blockquote>"
+        blocks.append("\n".join(lines))
+
+    if mid_cap:
+        lines = [f"<blockquote expandable><b>📡 KỸ THUẬT {lbl_tf} — MID-CAP ({len(mid_cap)} mã)</b>"]
+        for a in mid_cap:
+            lines.append(format_coin_block(a, prices.get(a["symbol"], {}), report_type))
+        lines[-1] = lines[-1] + "</blockquote>"
+        blocks.append("\n".join(lines))
+
+    return blocks
+
+
+def _format_btc_ath_line(btc_p: float | None, btc_ath: float) -> str:
+    if btc_p is None or btc_p <= 0 or btc_ath <= 0:
+        return "Cách ATH: <b>--</b>"
+    if btc_p >= btc_ath:
+        above_pct = (btc_p / btc_ath - 1.0) * 100.0
+        return f"Vượt ATH: <b>+{above_pct:.1f}%</b>"
+    dd_ath = (1.0 - btc_p / btc_ath) * 100.0
+    return f"Cách ATH: <b>-{dd_ath:.1f}%</b> {make_bar(dd_ath, 100.0)}"
+
+
+def _format_holdings_block(port: dict[str, Any], section_num: int, monthly: bool = False) -> str | None:
+    if port["hasHoldings"]:
+        title = f"{section_num}. 💼 DANH MỤC THỰC TẾ &amp; TÁI CÂN BẰNG" if monthly else f"{section_num}. 💼 DANH MỤC THỰC TẾ"
+        lines = [
+            f"<b>{title}</b>",
+            f"• Vốn: <b>{fmt_vnd_trieu(port['totalCostVnd'])}</b> → Hiện tại: <b>{fmt_vnd_trieu(port['totalValVnd'])}</b> (<b>{fmt_pct(port['pnlPct'])}</b>)",
+        ]
+        if port["tpAlerts"]:
+            lines.extend(port["tpAlerts"])
+        if port["rebalanceAlerts"]:
+            lines.extend(port["rebalanceAlerts"])
+        return "\n".join(lines)
+    if monthly:
+        return "\n".join([
+            f"<b>{section_num}. 💼 DANH MỤC THỰC TẾ &amp; TÁI CÂN BẰNG</b>",
+            "• Chưa đồng bộ vị thế thực — dùng tab <b>Telegram Sync</b> trên Web App để cập nhật <code>PORTFOLIO_OVERRIDE_JSON</code>.",
+        ])
+    return None
+
+
+def _short_trigger_hint(et_code: str, zone_status: str) -> str:
+    if et_code == "buy_now":
+        return "🎯 4H xác nhận"
+    if et_code == "buy_split_oversold":
+        return "⚡ 4H quá bán (rải mua)"
+    if et_code == "buy_cautious":
+        return "⚠️ 4H rơi (mua 50% + Limit)"
+    if et_code == "buy_pullback":
+        return "✅ Canh test EMA20 4H"
+    if zone_status == "deep":
+        return "🔥 Vùng sâu nhất"
+    if zone_status == "main":
+        return "✅ Vùng mua chính"
+    return "✅ Vùng thăm dò"
+
+
+def _red_risk_note(sym: str, cm: dict[str, Any]) -> str:
+    if sym == "HYPE":
+        circ = cm.get("circPctNow")
+        circ_txt = f"{circ:.1f}%" if circ is not None else "25%"
+        return f"FDV ~$66.8B, mới {circ_txt} lưu hành (unlock lớn)"
+    if sym == "ZEC":
+        return "Tăng nóng ~105x · Rủi ro EU 10/07/27 &amp; sàn VN"
+    unlock = cm.get("unlockRiskVi")
+    if unlock:
+        return esc_html(unlock)
+    return "Đang tăng nóng trên vùng mua — tuyệt đối không FOMO"
+
+
+def _build_daily_report(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    macro: dict[str, Any],
+    now: dt.datetime,
+    cr: dict[str, Any] | None,
+    metrics: dict[str, Any],
+    port: dict[str, Any],
+) -> str:
+    meta = cfg["meta"]
+    mode_label = "40/60 Chuẩn" if meta.get("mode", "4060") == "4060" else "100% 9 Altcoin"
+    btc_data = prices.get("BTC") or {}
+    eth_data = prices.get("ETH") or {}
+    btc_p = metrics["coins"]["BTC"]["livePrice"]
+    eth_p = metrics["coins"]["ETH"]["livePrice"]
+    btc_ath = float(meta.get("btcAthUsd", 126080))
+    eth_btc = (eth_p / btc_p) if (btc_p and eth_p) else 0.0
+    tranche_status = get_active_btc_tranche(btc_p, cfg["tranches"])
+
+    phase_title = "Pha 1: Tích lũy Đáy Bear"
+    if isinstance(cr, dict):
+        phases = cr.get("rotationPhases") or []
+        active_p = next((p for p in phases if p.get("status") == "active"), None)
+        if active_p and active_p.get("titleVi"):
+            phase_title = active_p["titleVi"]
+
+    btc_24h = float(btc_data.get("change24h") or 0.0)
+    btc_7d = float(btc_data.get("change7d") or 0.0)
+    btc_arrow = "▲" if btc_24h >= 0 else "▼"
+
+    macro_lines = [
+        "<blockquote><b>🌍 1. VĨ MÔ &amp; VỊ TRÍ CHU KỲ</b>",
+        f"• <b>BTC</b> <code>{fmt_usd(btc_p)}</code> ({btc_arrow} {fmt_pct(btc_24h)} 24h | {fmt_pct(btc_7d)} 7d)",
+        f"• {_format_btc_ath_line(btc_p, btc_ath)} · ETH/BTC <code>{eth_btc:.4f}</code>",
+    ]
+    if macro.get("fngValue") is not None:
+        fng_val = int(macro["fngValue"])
+        fng_cls = esc_html(macro.get("fngClass") or "")
+        macro_lines.append(f"• F&amp;G: <b>{fng_val}/100</b> ({fng_cls}) {make_bar(fng_val, 100.0)}")
+    if macro.get("btcDominance") is not None:
+        mcap_t = float(macro.get("totalMcapUsd") or 0.0) / 1e12
+        macro_lines.append(f"• Vốn hóa: <b>${mcap_t:.2f}T</b> · BTC.D: <b>{float(macro['btcDominance']):.1f}%</b>")
+    macro_lines.append(f"• VA 2027: <b>{esc_html(tranche_status)}</b></blockquote>")
+
+    # Classify coins by traffic light and sort by strategy priority
+    coins_all = list(metrics["coins"].values())
+    greens = sorted([c for c in coins_all if c["zoneEval"].get("light") == "green"], key=lambda x: x["priorityKey"])
+    yellows = sorted([c for c in coins_all if c["zoneEval"].get("light") == "yellow"], key=lambda x: (-(x["spotMults"]["base"] or 0.0), -x["reboundScore"]))
+    reds = sorted([c for c in coins_all if c["zoneEval"].get("light") == "red"], key=lambda x: -(x["zoneEval"].get("pctAboveProbe") or 0.0))
+
+    blocks: list[str] = [
+        "\n".join([
+            f"<b>📊 CRYPTO NGÀY • {now.strftime('%d/%m %H:%M ICT')}</b>",
+            f"<i>{esc_html(phase_title)} • Chế độ {esc_html(mode_label)}</i>",
+        ]),
+        "\n".join(macro_lines),
+    ]
+
+    # 2. Priority Buy Queue (Green)
+    g_lines = [
+        f"<b>🟢 2. ƯU TIÊN MUA NGAY ({len(greens)} mã)</b>",
+        "<i>Xếp theo xác nhận 4H &amp; tiềm năng bật tăng</i>",
+    ]
+    if greens:
+        for idx, c in enumerate(greens, start=1):
+            sym = c["symbol"]
+            ch24 = float(c["priceData"].get("change24h") or 0.0)
+            arr = "▲" if ch24 >= 0 else "▼"
+            base_m = c["spotMults"]["base"]
+            bar = make_upside_bar(base_m)
+            peak_m = c["peakRecoveryMult"]
+            if c["abovePriorPeak"]:
+                peak_txt = "≥ đỉnh cũ"
+            elif peak_m is not None:
+                peak_txt = f"{fmt_mult_short(peak_m)} đỉnh cũ"
+            else:
+                peak_txt = "-- đỉnh cũ"
+            trig_hint = _short_trigger_hint(c["entryTrigger"].get("code", ""), c["zoneEval"].get("status", ""))
+            probe_usd = fmt_usd(c["asset"]["buyZones"].get("probe"))
+            g_lines.append(f"{idx}. 🟢 <b>{sym}</b> <code>{fmt_usd(c['livePrice'])}</code> ({arr} {fmt_pct(ch24)})")
+            if base_m is not None:
+                g_lines.append(f"   {bar} <b>{fmt_mult_short(base_m)}</b> cơ sở · {peak_txt}")
+            g_lines.append(f"   {trig_hint} · Mua ≤<code>{probe_usd}</code>")
+    else:
+        g_lines.append("• Chưa có mã nào về vùng 🟢 — giữ kỷ luật chờ chỉnh.")
+    blocks.append("\n".join(g_lines))
+
+    # 3. Watchlist (Yellow)
+    y_lines = [f"<b>🟡 3. CHỜ CHỈNH VỀ VÙNG MUA ({len(yellows)} mã)</b>"]
+    if yellows:
+        for c in yellows:
+            sym = c["symbol"]
+            base_m = c["spotMults"]["base"]
+            probe_usd = fmt_usd(c["asset"]["buyZones"].get("probe"))
+            if base_m is not None:
+                y_lines.append(
+                    f"• 🟡 <b>{sym}</b> <code>{fmt_usd(c['livePrice'])}</code> · {make_upside_bar(base_m)} <b>{fmt_mult_short(base_m)}</b> cs · Chờ ≤<code>{probe_usd}</code>"
+                )
+            else:
+                y_lines.append(f"• 🟡 <b>{sym}</b> <code>{fmt_usd(c['livePrice'])}</code> · Chờ ≤<code>{probe_usd}</code>")
+    else:
+        y_lines.append("• Không có mã ở vùng chờ.")
+    blocks.append("\n".join(y_lines))
+
+    # 4. Do Not Chase (Red)
+    r_lines = [f"<b>🔴 4. ĐỨNG NGOÀI — KHÔNG FOMO ({len(reds)} mã)</b>"]
+    if reds:
+        for c in reds:
+            sym = c["symbol"]
+            pct_ab = float(c["zoneEval"].get("pctAboveProbe") or 0.0)
+            spot_b = c["spotMults"]["base"]
+            blend_b = c["blendedMults"]["base"]
+            main_usd = fmt_usd(c["asset"]["buyZones"].get("main"))
+            if spot_b is not None and blend_b is not None:
+                r_lines.append(
+                    f"• 🔴 <b>{sym}</b> <code>{fmt_usd(c['livePrice'])}</code> (+{pct_ab:.0f}%) · {fmt_mult_short(spot_b)}→<b>{fmt_mult_short(blend_b)}</b> nếu ≤<code>{main_usd}</code>"
+                )
+            else:
+                r_lines.append(f"• 🔴 <b>{sym}</b> <code>{fmt_usd(c['livePrice'])}</code> (+{pct_ab:.0f}%) · Chờ ≤<code>{main_usd}</code>")
+            r_lines.append(f"  <i>{_red_risk_note(sym, c)}</i>")
+    else:
+        r_lines.append("• Không có mã quá nóng.")
+    blocks.append("\n".join(r_lines))
+
+    holdings_blk = _format_holdings_block(port, section_num=5, monthly=False)
+    if holdings_blk:
+        blocks.append(holdings_blk)
+
+    blocks.extend(_format_expandable_tech_sections(cfg, prices, "daily"))
+    blocks.append(
+        "\n".join([
+            "👇 <i>Chạm nút dưới: Mở Binance Spot, Ghi lệnh hoặc xem Bản đồ Chu kỳ.</i>",
+            "<i>⚠️ Mô hình chu kỳ &amp; kỹ thuật hỗ trợ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
+        ])
+    )
+    return "\n\n".join(blocks)
+
+
+def _build_weekly_report(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    macro: dict[str, Any],
+    now: dt.datetime,
+    cr: dict[str, Any] | None,
+    metrics: dict[str, Any],
+    port: dict[str, Any],
+) -> str:
+    meta = cfg["meta"]
+    mode_label = "40/60 Chuẩn" if meta.get("mode", "4060") == "4060" else "100% 9 Altcoin"
+
+    blocks: list[str] = [
+        "\n".join([
+            "<b>📈 BẢN ĐỒ TIỀM NĂNG CHU KỲ TUẦN (2027–2029)</b>",
+            f"<i>{now.strftime('%d/%m/%Y %H:%M ICT')} • Chế độ {esc_html(mode_label)}</i>",
+        ])
+    ]
+
+    # 1. Historical BTC Cycles (<pre> <= 34 chars, zero emojis)
+    hist_rows = []
+    hist_list = (cr.get("historicalBtcCycles") if isinstance(cr, dict) else None) or []
+    if len(hist_list) >= 3:
+        bar_map = {"cycle_1": "▓▓▓▓▓", "cycle_2": "▓▓▓░░", "cycle_3": "▓▓░░░"}
+        short_period = {"cycle_1": "15-17", "cycle_2": "18-21", "cycle_3": "22-25", "cycle_4": "26-29"}
+        for idx, cyc in enumerate(hist_list, start=1):
+            cid = cyc.get("id", f"cycle_{idx}")
+            per = short_period.get(cid, str(cyc.get("period", ""))[:5])
+            if cyc.get("isProjected"):
+                hist_rows.append(f"CK{idx} {per}  ~4-6x (Dự phóng)")
+            else:
+                mult = float(cyc.get("troughToPeakMult") or 0.0)
+                mult_s = f"{mult:.0f}x" if mult >= 100 else f"{mult:.1f}x"
+                dd = abs(float(cyc.get("bearDrawdownPct") or 0.0))
+                bar = bar_map.get(cid, make_bar(mult, 120.0))
+                hist_rows.append(f"CK{idx} {per} {mult_s:>5}  DD -{dd:.0f}% {bar}")
+    else:
+        hist_rows = [
+            "CK1 15-17  116x  DD -84% ▓▓▓▓▓",
+            "CK2 18-21 21.9x  DD -78% ▓▓▓░░",
+            "CK3 22-25  8.1x  DD -68% ▓▓░░░",
+            "CK4 26-29  ~4-6x (Dự phóng)",
+        ]
+
+    blocks.append(
+        "\n".join([
+            "<b>1. QUY LUẬT CHU KỲ BTC (2015–2029)</b>",
+            "<pre>" + esc_html("\n".join(hist_rows)) + "</pre>",
+            "<i>Lợi suất BTC giảm dần theo vốn hóa (~$1T); cơ hội 6x–18x nằm ở Altcoin chiết khấu sâu &amp; gom đúng vùng.</i>",
+        ])
+    )
+
+    # 2. Full 11-Coin 4-Tier Rebound Ranking Matrix (<pre> <= 34 chars, zero emojis)
+    tier_order = [
+        ("beta", "-- MID-CAP BẬT MẠNH --"),
+        ("large", "-- LARGE-CAP TĂNG TRƯỞNG --"),
+        ("core", "-- MỎ NEO CORE --"),
+        ("watch", "-- NÓNG / CHỜ CHIẾT KHẤU --"),
+    ]
+    mat_lines = ["MÃ     GIÁ  ĐỈNH   CS   LQ BẬT"]
+    for tier_id, tier_hdr in tier_order:
+        t_coins = [c for c in metrics["coins"].values() if c["tier"] == tier_id]
+        if not t_coins:
+            continue
+        t_coins.sort(key=lambda x: (-(x["spotMults"]["base"] or 0.0), -x["reboundScore"]))
+        mat_lines.append(tier_hdr)
+        for c in t_coins:
+            sym = c["symbol"]
+            px = fmt_px_short(c["livePrice"])
+            pk = ">=ĐC" if c["abovePriorPeak"] else fmt_mult_short(c["peakRecoveryMult"])
+            cs = fmt_mult_short(c["spotMults"]["base"])
+            lq = fmt_mult_short(c["spotMults"]["bull"])
+            bar = make_upside_bar(c["spotMults"]["base"])
+            mat_lines.append(f"{sym:<4} {px:>5} {pk:>5} {cs:>4} {lq:>4} {bar}")
+
+    blocks.append(
+        "\n".join([
+            "<b>2. XẾP HẠNG TIỀM NĂNG BẬT TĂNG 11 MÃ</b>",
+            "<i>(ĐỈNH=x về đỉnh cũ · CS=Cơ sở · LQ=Lạc quan)</i>",
+            "<pre>" + esc_html("\n".join(mat_lines)) + "</pre>",
+        ])
+    )
+
+    # 3. 10x-20x Reality Check: Spot vs 5-Tranche Blended
+    p40 = metrics["portfolio"]["4060"]
+    p9 = metrics["portfolio"]["9Alt"]
+    port_lines = [
+        "CHIẾN LƯỢC    CƠSỞ LQUAN   TP",
+        f"{'40/60 Spot':<12} {fmt_mult_1d(p40['spotBase']):>5} {fmt_mult_1d(p40['spotBull']):>5} {fmt_mult_1d(p40['spotRealizedBase']):>4}",
+        f"{'40/60 Gom 5Đ':<12} {fmt_mult_1d(p40['blendedBase']):>5} {fmt_mult_1d(p40['blendedBull']):>5} {fmt_mult_1d(p40['blendedRealizedBase']):>4}",
+        f"{'9-Alt Spot':<12} {fmt_mult_1d(p9['spotBase']):>5} {fmt_mult_1d(p9['spotBull']):>5} {fmt_mult_1d(p9['spotRealizedBase']):>4}",
+        f"{'9-Alt Gom 5Đ':<12} {fmt_mult_1d(p9['blendedBase']):>5} {fmt_mult_1d(p9['blendedBull']):>5} {fmt_mult_1d(p9['blendedRealizedBase']):>4}",
+    ]
+    g40 = max(0.0, p40["blendedGainPct"])
+    g9 = max(0.0, p9["blendedGainPct"])
+    gain_lo, gain_hi = min(g40, g9), max(g40, g9)
+    blocks.append(
+        "\n".join([
+            "<b>3. THỰC TẾ 10x–20x: SPOT vs GOM 5 ĐỢT</b>",
+            "<pre>" + esc_html("\n".join(port_lines)) + "</pre>",
+            f"• Gom chuẩn 5 Đợt tăng hiệu suất <b>+{gain_lo:.0f}% đến +{gain_hi:.0f}%</b> so với mua 1 cục (nhờ không FOMO mã 🔴).",
+            "• <b>TP</b> = bội số thực nhận sau thang chốt 5 nấc + trailing stop 70% khi gãy EMA21 tuần.",
+        ])
+    )
+
+    # 4. 4-Phase 2026-2029 Roadmap
+    phase_lines = ["<b>4. LỘ TRÌNH CHIẾN LƯỢC 4 PHA (2026–2029)</b>"]
+    phases = (cr.get("rotationPhases") if isinstance(cr, dict) else None) or []
+    if len(phases) >= 4:
+        summaries = {
+            "phase1": "Tích lũy Đợt 1–4, chỉ mua 🟢 + lọc 4H.",
+            "phase2": "Fallback 30/09/27 → Đợt 5 trước Halving 04/28.",
+            "phase3": "BTC vượt ATH, xoay vòng Large-Cap, chốt Nấc 1–2.",
+            "phase4": "Altseason cao trào, chốt Nấc 3–5, thoát khi gãy EMA21W.",
+        }
+        for p in phases:
+            pid = p.get("id", "")
+            is_act = p.get("status") == "active"
+            marker = "▶" if is_act else "○"
+            win = p.get("window", "")
+            order = p.get("order", "")
+            act_tag = f"Đang ở đây • {win}" if is_act else win
+            desc = summaries.get(pid) or p.get("capitalFlowVi", "")
+            phase_lines.append(f"{marker} <b>Pha {order} ({esc_html(act_tag)}):</b> {esc_html(desc)}")
+    else:
+        phase_lines.extend([
+            "▶ <b>Pha 1 (Đang ở đây • Q4/26–09/27):</b> Tích lũy Đợt 1–4, chỉ mua 🟢 + lọc 4H.",
+            "○ <b>Pha 2 (Q4/27–Q2/28):</b> Fallback 30/09/27 → Đợt 5 trước Halving 04/28.",
+            "○ <b>Pha 3 (Q3/28–Q1/29):</b> BTC vượt ATH, xoay vòng Large-Cap, chốt Nấc 1–2.",
+            "○ <b>Pha 4 (Q2–Q4/29):</b> Altseason cao trào, chốt Nấc 3–5, thoát khi gãy EMA21W.",
+        ])
+    blocks.append("\n".join(phase_lines))
+
+    # 5. Weekly Traffic-Light & Risk Flags
+    coins_all = list(metrics["coins"].values())
+    greens = sorted([c for c in coins_all if c["zoneEval"].get("light") == "green"], key=lambda x: x["priorityKey"])
+    yellows = sorted([c for c in coins_all if c["zoneEval"].get("light") == "yellow"], key=lambda x: -(x["spotMults"]["base"] or 0.0))
+    reds = sorted([c for c in coins_all if c["zoneEval"].get("light") == "red"], key=lambda x: -(x["zoneEval"].get("pctAboveProbe") or 0.0))
+
+    g_txt = ", ".join(c["symbol"] for c in greens) if greens else "Chưa có"
+    y_txt = ", ".join(c["symbol"] for c in yellows) if yellows else "Không có"
+    r_txt = ", ".join(f"{c['symbol']} (+{float(c['zoneEval'].get('pctAboveProbe') or 0):.0f}%)" for c in reds) if reds else "Không có"
+    hype_circ = metrics["coins"].get("HYPE", {}).get("circPctNow") or 24.8
+    sui_circ = metrics["coins"].get("SUI", {}).get("circPctNow") or 41.6
+    sol_ray = metrics["riskCaps"]["solRay4060"]
+
+    blocks.append(
+        "\n".join([
+            "<b>5. 🚦 ĐÈN TUẦN &amp; CẢNH BÁO RỦI RO</b>",
+            f"🟢 <b>MUA ({len(greens)}):</b> {esc_html(g_txt)}",
+            f"🟡 <b>CHỜ ({len(yellows)}):</b> {esc_html(y_txt)}",
+            f"🔴 <b>ĐỨNG NGOÀI ({len(reds)}):</b> {esc_html(r_txt)}",
+            f"• <b>HYPE:</b> FDV $66.8B, mới {float(hype_circ):.1f}% lưu hành — chờ rũ sau unlock ≤<code>$45</code>.",
+            f"• <b>SUI:</b> Mới {float(sui_circ):.1f}% lưu hành — ưu tiên gom sau ngày unlock đầu tháng.",
+            f"• <b>SOL + RAY:</b> Giữ trần tổng ≤ <b>15%</b> (hiện tại 40/60: <b>{sol_ray}%</b>).",
+            "• <b>ZEC:</b> EU cấm 10/07/2027 &amp; rủi ro sàn VN — không mua đuổi &gt;<code>$480</code>.",
+        ])
+    )
+
+    holdings_blk = _format_holdings_block(port, section_num=6, monthly=False)
+    if holdings_blk:
+        blocks.append(holdings_blk)
+
+    blocks.extend(_format_expandable_tech_sections(cfg, prices, "weekly"))
+    blocks.append(
+        "\n".join([
+            "👇 <i>Mở Web App tab Chiến lược Chu kỳ để stress-test 10x–20x &amp; lọc kịch bản.</i>",
+            "<i>⚠️ Mô hình chu kỳ &amp; kỹ thuật hỗ trợ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
+        ])
+    )
+    return "\n\n".join(blocks)
+
+
+def _build_monthly_report(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    macro: dict[str, Any],
+    now: dt.datetime,
+    cr: dict[str, Any] | None,
+    metrics: dict[str, Any],
+    port: dict[str, Any],
+) -> str:
+    meta = cfg["meta"]
+    mode_label = "40/60 Chuẩn" if meta.get("mode", "4060") == "4060" else "100% 9 Altcoin"
+    btc_data = prices.get("BTC") or {}
+    btc_p = metrics["coins"]["BTC"]["livePrice"]
+    eth_p = metrics["coins"]["ETH"]["livePrice"]
+    btc_ath = float(meta.get("btcAthUsd", 126080))
+    eth_btc = (eth_p / btc_p) if (btc_p and eth_p) else 0.0
+    btc_30d = float(btc_data.get("change30d") or 0.0)
+
+    today = now.date()
+    fallback_date = dt.date(2027, 9, 30)
+    eu_ban_date = dt.date(2027, 7, 10)
+    halving_date = dt.date(2028, 4, 15)
+
+    days_fallback = (fallback_date - today).days
+    days_eu = (eu_ban_date - today).days
+    months_halving = max(0, int(round((halving_date - today).days / 30.4375)))
+
+    fb_txt = f"còn <b>{days_fallback} ngày</b>" if days_fallback > 0 else "<b>Đã đến mốc Fallback</b>"
+    eu_txt = f"còn <b>{days_eu} ngày</b>" if days_eu > 0 else "<b>Đã có hiệu lực</b>"
+    hv_txt = f"còn <b>~{months_halving} tháng</b>" if months_halving > 0 else "<b>Đã qua mốc Halving</b>"
+
+    btcd = macro.get("btcDominance")
+    btcd_str = f"<b>{float(btcd):.1f}%</b>" if btcd is not None else "<b>--</b>"
+    fng_val = macro.get("fngValue")
+    if fng_val is not None:
+        fng_str = f"<b>{int(fng_val)}/100</b> ({esc_html(macro.get('fngClass') or '')}) {make_bar(int(fng_val), 100.0)}"
+    else:
+        fng_str = "<b>--</b>"
+
+    scorecard = "\n".join([
+        "<blockquote><b>🌍 1. THẺ ĐIỂM CHU KỲ &amp; XOAY VÒNG VỐN</b>",
+        f"• <b>BTC</b> <code>{fmt_usd(btc_p)}</code> ({fmt_pct(btc_30d)} 30d) · {_format_btc_ath_line(btc_p, btc_ath)}",
+        f"• <b>BTC.D:</b> {btcd_str} (Pha 1: 52–62% · Altseason &lt;48%)",
+        f"• <b>F&amp;G:</b> {fng_str} · ETH/BTC <code>{eth_btc:.4f}</code>",
+        "• <b>Mốc kỷ luật:</b>",
+        f"  ⏳ Fallback 30/09/2027: {fb_txt}",
+        f"  ⛏️ Halving ~04/2028: {hv_txt}",
+        f"  ⚖️ EU cấm Privacy 10/07/2027: {eu_txt}</blockquote>",
+    ])
+
+    # 2. 4-Tier Allocation Audit & TP Discipline (<pre> <= 34 chars, zero emojis)
+    tw40 = metrics["tierWeights"]["4060"]
+    tw9 = metrics["tierWeights"]["9Alt"]
+    tier_rows = [
+        "TẦNG CHIẾN LƯỢC   40/60  9-ALT",
+        f"{'● Mỏ neo Core':<18} {tw40['core']:>3}%   {tw9['core']:>3}%",
+        f"{'■ Large-Cap':<18} {tw40['large']:>3}%   {tw9['large']:>3}%",
+        f"{'◆ Mid-Cap Bật mạnh':<18} {tw40['beta']:>3}%   {tw9['beta']:>3}%",
+        f"{'▲ Nóng / Đặc biệt':<18} {tw40['watch']:>3}%   {tw9['watch']:>3}%",
+    ]
+    sr40 = metrics["riskCaps"]["solRay4060"]
+    zec40 = metrics["riskCaps"]["zec4060"]
+    sr_ok = "≤15% ✅" if sr40 <= 15 else "&gt;15% ⚠️"
+    zec_ok = "≤5% ✅" if zec40 <= 5 else "&gt;5% ⚠️"
+
+    p40 = metrics["portfolio"]["4060"]
+    p9 = metrics["portfolio"]["9Alt"]
+
+    audit_blk = "\n".join([
+        "<b>2. KIỂM TOÁN 4 TẦNG TỶ TRỌNG &amp; KỶ LUẬT TP</b>",
+        "<pre>" + esc_html("\n".join(tier_rows)) + "</pre>",
+        f"• Kiểm tra trần rủi ro: <b>SOL+RAY = {sr40}%</b> ({sr_ok}) · <b>ZEC = {zec40}%</b> ({zec_ok})",
+        f"• Kỷ luật chốt lời: 40/60 gom 5Đ cho <b>{fmt_mult_1d(p40['blendedBase'])} đỉnh → {fmt_mult_1d(p40['blendedRealizedBase'])} thực nhận</b> (9-Alt: <b>{fmt_mult_1d(p9['blendedBase'])} → {fmt_mult_1d(p9['blendedRealizedBase'])}</b>).",
+        "• <b>4 Chỉ báo Đỉnh chu kỳ:</b> MVRV Z-Score nóng · F&amp;G &gt; 85 kéo dài · Retail FOMO · BTC tuần thủng EMA21.",
+    ])
+
+    holdings_blk = _format_holdings_block(port, section_num=3, monthly=True)
+
+    legal_blk = "\n".join([
+        "<b>🏛️ 4. CHECKLIST PHÁP LÝ VN &amp; BẢO MẬT THÁNG</b>",
+        "• <b>NQ 05/2025 &amp; NĐ 284/2026:</b> Kiểm tra thông báo Bộ Tài chính về sàn cấp phép đầu tiên (mốc chuyển tiếp <b>6 tháng</b>, tránh phạt 30–50tr VND).",
+        "• <b>NĐ 427/2026:</b> Lưu đầy đủ sao kê ngân hàng &amp; lịch sử lệnh <b>≥ $1,000/ngày</b>.",
+        "• <b>ZEC &amp; Mid-Cap:</b> Đánh giá rủi ro không được niêm yết tại sàn VN 2027 &amp; lệnh cấm EU 10/07/2027.",
+        "• <b>Bảo mật:</b> Kiểm tra ví lạnh, seed phrase offline &amp; 2FA.",
+    ])
+
+    blocks: list[str] = [
+        "\n".join([
+            "<b>🗓️ BÁO CÁO CHU KỲ &amp; PHÁP LÝ THÁNG</b>",
+            f"<i>{now.strftime('%d/%m/%Y %H:%M ICT')} • Chế độ {esc_html(mode_label)}</i>",
+        ]),
+        scorecard,
+        audit_blk,
+    ]
+    if holdings_blk:
+        blocks.append(holdings_blk)
+    blocks.append(legal_blk)
+    blocks.extend(_format_expandable_tech_sections(cfg, prices, "monthly"))
+    blocks.append(
+        "\n".join([
+            "👇 <i>Chạm nút dưới để rà soát Bản đồ Chu kỳ hoặc ghi lệnh định kỳ trên Web App.</i>",
+            "<i>⚠️ Thông tin chu kỳ &amp; pháp lý mang tính tham khảo kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
+        ])
+    )
+    return "\n\n".join(blocks)
 
 
 def build_report(
@@ -680,110 +1504,18 @@ def build_report(
     prices: dict[str, dict[str, Any]],
     macro: dict[str, Any],
     now: dt.datetime | None = None,
+    cycle_research: dict[str, Any] | None = None,
 ) -> str:
     now = now or dt.datetime.now(ICT)
-    date_str = now.strftime("%d/%m/%Y %H:%M ICT")
-    meta = cfg["meta"]
-    btc_p = prices["BTC"]["price"]
-    eth_p = prices["ETH"]["price"]
-    btc_ath = float(meta.get("btcAthUsd", 126080))
-    dd_ath = (1.0 - btc_p / btc_ath) * 100.0
-    eth_btc = eth_p / btc_p if btc_p > 0 else 0.0
-    tranche_status = get_active_btc_tranche(btc_p, cfg["tranches"])
+    cr = load_cycle_research() if cycle_research is None else cycle_research
+    metrics = compute_cycle_metrics(cfg, prices, cr)
     port = compute_portfolio_status(cfg, prices)
 
-    titles = {
-        "daily": "📊 BÁO CÁO KỸ THUẬT &amp; DÒNG TIỀN CRYPTO HẰNG NGÀY",
-        "weekly": "📈 BÁO CÁO PHÂN TÍCH CRYPTO TUẦN (1D/4H • VOL • OB • OI)",
-        "monthly": "🗓️ BÁO CÁO CHU KỲ, KỸ THUẬT &amp; PHÁP LÝ THÁNG",
-    }
-    header = titles.get(report_type, titles["daily"])
-    lines: list[str] = [
-        f"<b>{header}</b>",
-        f"🕒 <i>{date_str}</i> | Chế độ: <code>{'40/60 Chuẩn' if meta.get('mode') == '4060' else '100% 9 Altcoin'}</code>",
-        "🚦 <b>Đèn 1D:</b> 🟢 Mua được | 🟡 Chờ chỉnh | 🔴 Dừng đứng ngoài  •  🎯 <b>4H:</b> Lọc bấm cò",
-        "",
-        "<b>1. TỔNG QUAN VĨ MÔ &amp; CHU KỲ</b>",
-        f"• <b>BTC</b>: <code>{fmt_usd(btc_p)}</code> ({fmt_pct(prices['BTC']['change24h'])} 24h | {fmt_pct(prices['BTC']['change7d'])} 7d) | Cách ATH: <b>-{dd_ath:.1f}%</b>",
-        f"• <b>ETH/BTC</b>: <code>{eth_btc:.5f}</code> | Vùng Value Averaging BTC: <b>{html.escape(tranche_status)}</b>",
-    ]
-    if macro.get("btcDominance") is not None:
-        mcap_t = (macro["totalMcapUsd"] or 0) / 1e12
-        lines.append(f"• Tổng vốn hóa: <b>${mcap_t:.2f}T</b> | BTC.D: <b>{macro['btcDominance']:.1f}%</b>")
-    if macro.get("fngValue") is not None:
-        lines.append(f"• Tâm lý (Fear &amp; Greed): <b>{macro['fngValue']}/100 ({html.escape(str(macro['fngClass']))})</b>")
-
-    # Core + Large-Cap
-    lines.append("")
-    lines.append("<b>2. PHÂN TÍCH CORE (BTC, ETH) &amp; LARGE-CAP (SOL, LINK, HYPE, XRP)</b>")
-    for a in cfg["assets"]:
-        if a["tier"] in ("Core", "Large-Cap"):
-            lines.append(format_coin_block(a, prices[a["symbol"]], report_type))
-
-    # Mid-Cap
-    lines.append("")
-    lines.append("<b>3. PHÂN TÍCH MID-CAP (SUI, NEAR, HBAR, RAY, ZEC)</b>")
-    for a in cfg["assets"]:
-        if a["tier"] == "Mid-Cap":
-            lines.append(format_coin_block(a, prices[a["symbol"]], report_type))
-
-    # Traffic-Light Summary (Green / Yellow / Red)
-    green_list, yellow_list, red_list = [], [], []
-    for a in cfg["assets"]:
-        sym = a["symbol"]
-        p = prices[sym]
-        ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], a["buyZones"], p.get("rsi14"))
-        tag = f"<b>{sym}</b> ({fmt_usd(p['price'])})"
-        if ze.get("light") == "green":
-            green_list.append(tag)
-        elif ze.get("light") == "red":
-            red_list.append(f"{tag} +{ze.get('pctAboveProbe', 0):.0f}%")
-        else:
-            yellow_list.append(tag)
-
-    lines.append("")
-    lines.append("<b>4. TỔNG HỢP ĐÈN TÍN HIỆU HÀNH ĐỘNG (🚦)</b>")
-    lines.append(f"🟢 <b>MUA ĐƯỢC ({len(green_list)}):</b> {', '.join(green_list) if green_list else 'Chưa có mã nào'}")
-    lines.append(f"🟡 <b>CHỜ CHỈNH ({len(yellow_list)}):</b> {', '.join(yellow_list) if yellow_list else 'Không có'}")
-    lines.append(f"🔴 <b>DỪNG / ĐỨNG NGOÀI ({len(red_list)}):</b> {', '.join(red_list) if red_list else 'Không có'}")
-
-    if port["hasHoldings"]:
-        lines.append("")
-        lines.append("<b>5. DANH MỤC THỰC TẾ CỦA BẠN</b>")
-        lines.append(
-            f"• Vốn mua: <b>{fmt_vnd_trieu(port['totalCostVnd'])}</b> → Hiện tại: <b>{fmt_vnd_trieu(port['totalValVnd'])}</b> "
-            f"(<b>{fmt_pct(port['pnlPct'])}</b>)"
-        )
-        if port["tpAlerts"]:
-            lines.extend(port["tpAlerts"])
-        if port["rebalanceAlerts"]:
-            lines.extend(port["rebalanceAlerts"])
-
     if report_type == "weekly":
-        lines.extend([
-            "",
-            "<b>📌 LƯU Ý QUẢN TRỊ RỦI RO TUẦN NÀY</b>",
-            "• <b>HYPE</b>: Theo dõi áp lực cung sau các kỳ unlock, không FOMO đuổi &gt; $65.",
-            "• <b>SOL + RAY</b>: Kiểm tra tổng tỷ trọng hệ Solana không vượt 15% (chế độ 40/60).",
-            "• <b>ZEC</b>: Chỉ cân nhắc nếu chiết khấu sâu &lt; $480 và kiểm tra khả năng niêm yết tại VN.",
-            "• <b>SUI</b>: Ưu tiên mua sau ngày unlock token định kỳ hàng tháng.",
-        ])
-
+        return _build_weekly_report(cfg, prices, macro, now, cr, metrics, port)
     if report_type == "monthly":
-        lines.extend([
-            "",
-            "<b>🏛️ RÀ SOÁT PHÁP LÝ VIỆT NAM &amp; BẢO MẬT THÁNG NÀY</b>",
-            "• Kiểm tra thông báo Bộ Tài chính về sàn tài sản mã hóa thí điểm đầu tiên (kích hoạt mốc chuyển tiếp <b>6 tháng</b> theo NQ 05/2025 &amp; NĐ 284/2026).",
-            "• Rà soát hạn <b>Time-based Fallback (30/09/2027)</b> trước Halving 04/2028.",
-            "• Kiểm tra 4 chỉ báo đỉnh chu kỳ (MVRV Z-Score, Fear &amp; Greed &gt; 85 kéo dài, Retail FOMO, nến tuần thủng EMA 21).",
-        ])
-
-    lines.extend([
-        "",
-        "🛒 <i>Muốn mua mã nào? Bấm nút <b>Nhập lệnh mua nhanh</b> ngay bên dưới để nhập Số tiền (VND/USD) &amp; Giá khớp thực tế — app tự tính số lượng coin và cập nhật danh mục riêng tư của bạn!</i>",
-        "<i>⚠️ Dữ liệu kỹ thuật phục vụ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
-    ])
-    return "\n".join(lines)
+        return _build_monthly_report(cfg, prices, macro, now, cr, metrics, port)
+    return _build_daily_report(cfg, prices, macro, now, cr, metrics, port)
 
 
 def get_exchange_spot_url(cfg: dict[str, Any], symbol: str) -> str:
@@ -794,16 +1526,26 @@ def get_exchange_spot_url(cfg: dict[str, Any], symbol: str) -> str:
     return tmpl.replace("{SYMBOL}", urllib.parse.quote(symbol.upper()))
 
 
-def build_telegram_keyboard(cfg: dict[str, Any], prices: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Build Telegram inline keyboard with direct Binance Spot + Quick-Buy Web App buttons."""
+def build_telegram_keyboard(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    cycle_research: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build Telegram inline keyboard with priority-sorted Binance Spot + Quick-Buy + Cycle Strategy deep links."""
     web_url = cfg["meta"].get("webAppUrl", DEFAULT_WEB_APP_URL).rstrip("/") + "/"
     sheets_url = cfg["meta"].get("googleSheetsUrl", "")
+    cr = load_cycle_research() if cycle_research is None else cycle_research
     port = compute_portfolio_status(cfg, prices)
+    metrics = compute_cycle_metrics(cfg, prices, cr)
+
+    # Sort green buy-zone coins by 4H confirmation + live base multiple + rebound score
+    sorted_buys = sorted(
+        port["buyZoneSyms"],
+        key=lambda item: metrics["coins"].get(item[0], {}).get("priorityKey", (9, 9, 0.0, 0.0)),
+    )
 
     rows: list[list[dict[str, str]]] = []
-
-    # Paired buttons for up to 4 coins currently in Buy Zone: [Green Symbol] + [Log trade in Web App]
-    for sym, pr, _ in port["buyZoneSyms"][:4]:
+    for sym, pr, _ in sorted_buys[:4]:
         ex_url = get_exchange_spot_url(cfg, sym)
         q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
         rows.append([
@@ -811,11 +1553,129 @@ def build_telegram_keyboard(cfg: dict[str, Any], prices: dict[str, dict[str, Any
             {"text": f"📝 Ghi lệnh {sym}", "url": q_url},
         ])
 
-    rows.append([{"text": "🛒 Mở Web App (11 mã & Mua nhanh)", "url": f"{web_url}?action=buy"}])
+    rows.append([
+        {"text": "📊 Chiến lược Chu kỳ", "url": f"{web_url}?tab=cycle"},
+        {"text": "🛒 Ghi lệnh nhanh", "url": f"{web_url}?action=buy"},
+    ])
     if sheets_url:
-        rows.append([{"text": "📊 Mở Google Sheets theo dõi danh mục", "url": sheets_url}])
+        rows.append([{"text": "📑 Google Sheets danh mục", "url": sheets_url}])
 
     return {"inline_keyboard": rows}
+
+
+def _utf16_len(text: str) -> int:
+    """Return exact UTF-16 code unit length used by Telegram Bot API limits (<= 4096)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _fits_telegram_budget(text: str, max_len: int) -> bool:
+    return len(text) <= max_len and _utf16_len(text) <= 4096
+
+
+def _extract_atomic_blocks(html_text: str) -> list[str]:
+    """Group html_text into atomic top-level blocks, keeping multi-line <blockquote>/<pre> intact."""
+    blocks: list[str] = []
+    cur: list[str] = []
+    open_block_tag: str | None = None
+
+    for line in html_text.splitlines():
+        if open_block_tag is None:
+            if not line.strip():
+                if cur:
+                    blocks.append("\n".join(cur))
+                    cur = []
+                continue
+            cur.append(line)
+            if re.search(r"<blockquote(?:\s+expandable)?>", line) and "</blockquote>" not in line:
+                open_block_tag = "blockquote"
+            elif "<pre>" in line and "</pre>" not in line:
+                open_block_tag = "pre"
+        else:
+            cur.append(line)
+            if f"</{open_block_tag}>" in line:
+                open_block_tag = None
+
+    if cur:
+        blocks.append("\n".join(cur))
+    return blocks
+
+
+def _split_long_plain_line(line: str, budget: int) -> list[str]:
+    """Split an abnormally long single line without slicing inside an HTML tag or entity."""
+    if _fits_telegram_budget(line, budget):
+        return [line]
+    tokens = re.findall(r"<[^>]+>|&[^;\s]+;|[^\s<&]+|\s+", line)
+    out: list[str] = []
+    cur = ""
+    for tok in tokens:
+        cand = cur + tok
+        if cur and not _fits_telegram_budget(cand, budget):
+            out.append(cur.rstrip())
+            cur = tok.lstrip()
+        else:
+            cur = cand
+    if cur:
+        out.append(cur.rstrip())
+    return out
+
+
+def _split_oversized_block(block: str, max_len: int) -> list[str]:
+    """Safely split a single oversized atomic block while keeping outer block HTML tags balanced."""
+    if _fits_telegram_budget(block, max_len):
+        return [block]
+
+    open_tag = ""
+    close_tag = ""
+    inner = block
+    m = re.match(r"^(<blockquote(?:\s+expandable)?>|<pre>)([\s\S]*)(</blockquote>|</pre>)$", block.strip())
+    if m:
+        open_tag, inner, close_tag = m.group(1), m.group(2), m.group(3)
+
+    wrapper_chars = len(open_tag) + len(close_tag)
+    wrapper_u16 = _utf16_len(open_tag) + _utf16_len(close_tag)
+    inner_budget = max(64, min(max_len - wrapper_chars, 4096 - wrapper_u16))
+
+    parts: list[str] = []
+    cur_lines: list[str] = []
+    for raw_line in inner.splitlines():
+        for piece in _split_long_plain_line(raw_line, inner_budget):
+            cand_inner = "\n".join(cur_lines + [piece]) if cur_lines else piece
+            cand_full = f"{open_tag}{cand_inner}{close_tag}"
+            if cur_lines and not _fits_telegram_budget(cand_full, max_len):
+                joined = "\n".join(cur_lines)
+                parts.append(f"{open_tag}{joined}{close_tag}")
+                cur_lines = [piece]
+            else:
+                cur_lines.append(piece)
+
+    if cur_lines:
+        joined = "\n".join(cur_lines)
+        parts.append(f"{open_tag}{joined}{close_tag}")
+    return parts
+
+
+def split_telegram_chunks(html_text: str, max_len: int = 3800) -> list[str]:
+    """Split Telegram HTML into <=max_len (and <=4096 UTF-16) chunks without breaking HTML tags."""
+    if not html_text or not html_text.strip():
+        return []
+
+    atomic: list[str] = []
+    for blk in _extract_atomic_blocks(html_text):
+        atomic.extend(_split_oversized_block(blk, max_len))
+
+    chunks: list[str] = []
+    cur_blocks: list[str] = []
+    for blk in atomic:
+        cand = "\n\n".join(cur_blocks + [blk]) if cur_blocks else blk
+        if cur_blocks and not _fits_telegram_budget(cand, max_len):
+            chunks.append("\n\n".join(cur_blocks))
+            cur_blocks = [blk]
+        else:
+            cur_blocks.append(blk)
+
+    if cur_blocks:
+        chunks.append("\n\n".join(cur_blocks))
+    return chunks
 
 
 def send_telegram_message(
@@ -824,20 +1684,8 @@ def send_telegram_message(
     html_text: str,
     reply_markup: dict[str, Any] | None = None,
 ) -> None:
-    """Send HTML message via Telegram Bot API, splitting cleanly by coin blocks if > 3800 chars."""
-    chunks: list[str] = []
-    current: list[str] = []
-    cur_len = 0
-    for line in html_text.splitlines():
-        if cur_len + len(line) + 1 > 3800 and current:
-            chunks.append("\n".join(current))
-            current = [line]
-            cur_len = len(line)
-        else:
-            current.append(line)
-            cur_len += len(line) + 1
-    if current:
-        chunks.append("\n".join(current))
+    """Send HTML message via Telegram Bot API, splitting cleanly by atomic HTML blocks <= 3800 chars."""
+    chunks = split_telegram_chunks(html_text, max_len=3800)
 
     api_url = f"https://api.telegram.org/bot{token}/sendMessage"
     for idx, chunk in enumerate(chunks, start=1):
@@ -949,17 +1797,22 @@ def main() -> int:
             return 0
 
     cfg = load_config()
+    cycle_research = load_cycle_research()
     prices, macro = fetch_market_data(cfg["assets"])
 
     if args.save_snapshot:
         save_market_snapshot(Path(args.save_snapshot), prices, macro)
 
-    report_html = build_report(args.type, cfg, prices, macro)
-    keyboard = build_telegram_keyboard(cfg, prices)
+    report_html = build_report(args.type, cfg, prices, macro, cycle_research=cycle_research)
+    keyboard = build_telegram_keyboard(cfg, prices, cycle_research=cycle_research)
 
     if args.dry_run:
-        print(report_html)
-        print("\n--- INLINE KEYBOARD ---")
+        chunks = split_telegram_chunks(report_html, max_len=3800)
+        for idx, ch in enumerate(chunks, start=1):
+            print(f"=== CHUNK {idx}/{len(chunks)} ({len(ch)} chars, {_utf16_len(ch)} UTF-16) ===")
+            print(ch)
+            print()
+        print("--- INLINE KEYBOARD ---")
         print(json.dumps(keyboard, ensure_ascii=False, indent=2))
         return 0
 

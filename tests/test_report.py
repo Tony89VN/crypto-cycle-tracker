@@ -1,10 +1,91 @@
+import copy
 import datetime as dt
+import html
+from html.parser import HTMLParser
+import json
+import re
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import report  # noqa: E402
+
+
+class TelegramHtmlValidator(HTMLParser):
+    """Strict Telegram Bot API HTML parser validator (no raw <, >, &, valid tags/attrs, balanced stack)."""
+
+    ALLOWED_TAGS = {
+        "b", "strong", "i", "em", "u", "ins", "s", "strike", "del",
+        "a", "code", "pre", "blockquote", "tg-spoiler", "span",
+    }
+    ALLOWED_ENTITIES = {"lt", "gt", "amp", "quot"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.stack: list[str] = []
+        self.errors: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t not in self.ALLOWED_TAGS:
+            self.errors.append(f"Disallowed tag <{tag}>")
+        if t == "blockquote" and "blockquote" in self.stack:
+            self.errors.append("Nested <blockquote> is forbidden by Telegram")
+        if t == "pre" and "blockquote" in self.stack:
+            self.errors.append("<pre> inside <blockquote> is disallowed for cross-client safety")
+        if ("pre" in self.stack and t != "code") or "code" in self.stack:
+            self.errors.append(f"Formatting tag <{tag}> inside <pre>/<code> is forbidden")
+
+        attr_map = dict(attrs)
+        if t == "blockquote":
+            for k in attr_map:
+                if k != "expandable":
+                    self.errors.append(f"Disallowed attribute {k!r} on <blockquote>")
+        elif t == "a":
+            for k in attr_map:
+                if k != "href":
+                    self.errors.append(f"Disallowed attribute {k!r} on <a>")
+            if "href" not in attr_map:
+                self.errors.append("<a> missing href attribute")
+        elif t == "span":
+            if attr_map.get("class") != "tg-spoiler":
+                self.errors.append(f"<span> must have class='tg-spoiler', got {attr_map!r}")
+        elif t == "code":
+            for k in attr_map:
+                if k != "class":
+                    self.errors.append(f"Disallowed attribute {k!r} on <code>")
+        elif attr_map:
+            self.errors.append(f"Tag <{tag}> does not accept attributes: {attr_map!r}")
+
+        self.stack.append(t)
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if not self.stack:
+            self.errors.append(f"Unexpected closing </{tag}> with empty stack")
+            return
+        top = self.stack.pop()
+        if top != t:
+            self.errors.append(f"Mismatched closing </{tag}> (expected </{top}>)")
+
+    def handle_data(self, data: str) -> None:
+        if "<" in data or ">" in data or "&" in data:
+            self.errors.append(f"Unescaped HTML character in text data: {data[:80]!r}")
+
+    def handle_entityref(self, name: str) -> None:
+        if name not in self.ALLOWED_ENTITIES:
+            self.errors.append(f"Disallowed HTML entity &{name};")
+
+    def validate(self, text: str) -> list[str]:
+        self.reset()
+        self.stack = []
+        self.errors = []
+        self.feed(text)
+        self.close()
+        if self.stack:
+            self.errors.append(f"Unclosed tags remaining: {self.stack!r}")
+        return list(self.errors)
 
 
 class TestCryptoReportEngine(unittest.TestCase):
@@ -136,6 +217,272 @@ class TestCryptoReportEngine(unittest.TestCase):
 
     def test_dedupe_returns_false_without_credentials(self):
         self.assertFalse(report.already_sent_today_on_schedule("daily-report.yml", "", ""))
+
+    def test_cycle_research_schema_and_all_11_coins(self):
+        import json
+
+        root = Path(__file__).resolve().parent.parent
+        cr = json.loads((root / "config" / "cycle_research.json").read_text(encoding="utf-8"))
+        self.assertEqual(cr["version"], "1.0")
+        for key in ("meta", "strategicTiers", "historicalBtcCycles", "rotationPhases", "coins"):
+            self.assertIn(key, cr)
+
+        tier_ids = [t["id"] for t in cr["strategicTiers"]]
+        self.assertEqual(tier_ids, ["core", "large", "beta", "watch"])
+        for t in cr["strategicTiers"]:
+            self.assertIn(t["shape"], {"circle", "square", "diamond", "triangle"})
+            for emoji in ("🟢", "🟡", "🔴"):
+                self.assertNotIn(emoji, t["labelVi"])
+                self.assertNotIn(emoji, t["labelEn"])
+
+        self.assertEqual([c["id"] for c in cr["historicalBtcCycles"]], ["cycle_1", "cycle_2", "cycle_3", "cycle_4"])
+        self.assertTrue(cr["historicalBtcCycles"][-1]["isProjected"])
+        self.assertEqual([p["id"] for p in cr["rotationPhases"]], ["phase1", "phase2", "phase3", "phase4"])
+        self.assertEqual(cr["rotationPhases"][0]["status"], "active")
+
+        expected_syms = {a["symbol"] for a in self.cfg["assets"]}
+        self.assertEqual(set(cr["coins"].keys()), expected_syms)
+        for sym, c in cr["coins"].items():
+            self.assertIn(c["strategicTier"], set(tier_ids), msg=sym)
+            self.assertTrue(0 <= c["reboundScore"] <= 10, msg=sym)
+            self.assertTrue(1 <= c["riskScore"] <= 10, msg=sym)
+            self.assertGreater(c["athUsd"], 0, msg=sym)
+            self.assertGreater(c["priorCyclePeakUsd"], 0, msg=sym)
+            sc = c["scenarios"]
+            self.assertLess(sc["conservative"]["targetUsd"], sc["base"]["targetUsd"], msg=sym)
+            self.assertLess(sc["base"]["targetUsd"], sc["bull"]["targetUsd"], msg=sym)
+            self.assertLess(sc["conservative"]["estMcapB"], sc["base"]["estMcapB"], msg=sym)
+            self.assertLess(sc["base"]["estMcapB"], sc["bull"]["estMcapB"], msg=sym)
+            self.assertTrue(len(c["catalystsVi"]) >= 2, msg=sym)
+            self.assertTrue(len(c["risksVi"]) >= 2, msg=sym)
+            self.assertIn("dx", c["labelOffset"])
+            self.assertIn("dy", c["labelOffset"])
+
+        # Domain-specific data integrity guards (ZEC liquid peak, SUI/HYPE launch honesty)
+        self.assertAlmostEqual(cr["coins"]["ZEC"]["priorCyclePeakUsd"], 1693.2, places=2)
+        self.assertAlmostEqual(cr["coins"]["ZEC"]["athUsd"], 3191.93, places=2)
+        self.assertTrue(bool(cr["coins"]["ZEC"].get("athNoteVi")))
+        self.assertIn("2023", cr["coins"]["SUI"]["maturityVi"])
+        self.assertIn("11/2024", cr["coins"]["HYPE"]["maturityVi"])
+
+    def test_cycle_research_portfolio_math_and_realized_tp(self):
+        import json
+
+        root = Path(__file__).resolve().parent.parent
+        cr = json.loads((root / "config" / "cycle_research.json").read_text(encoding="utf-8"))
+        snap = json.loads((root / "data" / "market_snapshot.json").read_text(encoding="utf-8"))
+        bw = cr["meta"]["blendedTrancheWeights"]
+
+        def blended_entry(zones):
+            return 1.0 / (bw["probe"] / zones["probe"] + bw["main"] / zones["main"] + bw["deep"] / zones["deep"])
+
+        def realized_tp(peak_m, mults, sells):
+            sold = 0.0
+            total = 0.0
+            for m, s in zip(mults, sells):
+                frac = s / 100.0
+                if m <= peak_m:
+                    total += frac * m
+                    sold += frac
+            return total + max(0.0, 1.0 - sold) * (0.70 * peak_m)
+
+        def calc(mode_key, basis, scenario):
+            peak = 0.0
+            real = 0.0
+            for a in self.cfg["assets"]:
+                w = a[mode_key] / 100.0
+                if w <= 0:
+                    continue
+                entry = snap["assets"][a["symbol"]]["price"] if basis == "spot" else blended_entry(a["buyZones"])
+                m = cr["coins"][a["symbol"]]["scenarios"][scenario]["targetUsd"] / entry
+                peak += w * m
+                real += w * realized_tp(m, a["tpMultiples"], a["tpSellPcts"])
+            return peak, real
+
+        p40_spot_base, _ = calc("weight4060", "spot", "base")
+        p40_spot_bull, _ = calc("weight4060", "spot", "bull")
+        p40_blend_base, r40_blend_base = calc("weight4060", "blended", "base")
+        p40_blend_bull, _ = calc("weight4060", "blended", "bull")
+        p9_spot_base, _ = calc("weight9Alt", "spot", "base")
+        p9_blend_base, r9_blend_base = calc("weight9Alt", "blended", "base")
+        p9_blend_bull, _ = calc("weight9Alt", "blended", "bull")
+
+        self.assertAlmostEqual(p40_spot_base, 5.34, delta=0.05)
+        self.assertAlmostEqual(p40_spot_bull, 8.34, delta=0.05)
+        self.assertAlmostEqual(p40_blend_base, 7.66, delta=0.05)
+        self.assertAlmostEqual(p40_blend_bull, 12.08, delta=0.05)
+        self.assertAlmostEqual(r40_blend_base, 4.20, delta=0.05)
+        self.assertAlmostEqual(p9_spot_base, 6.41, delta=0.05)
+        self.assertAlmostEqual(p9_blend_base, 9.61, delta=0.05)
+        self.assertAlmostEqual(p9_blend_bull, 15.75, delta=0.05)
+        self.assertAlmostEqual(r9_blend_base, 4.84, delta=0.05)
+
+    def test_deploy_pages_copies_cycle_research_json(self):
+        root = Path(__file__).resolve().parent.parent
+        yml = (root / ".github" / "workflows" / "deploy-pages.yml").read_text(encoding="utf-8")
+        for expected in ("index.html", "styles.css", "app.js", "config/portfolio.json", "config/cycle_research.json", "data/market_snapshot.json"):
+            self.assertIn(expected, yml)
+
+    def test_telegram_html_validator_and_chunk_limits_all_report_types(self):
+        root = Path(__file__).resolve().parent.parent
+        snap = json.loads((root / "data" / "market_snapshot.json").read_text(encoding="utf-8"))
+        validator = TelegramHtmlValidator()
+
+        datasets = [
+            ("sample_prices", self.sample_prices, self.sample_macro),
+            ("market_snapshot", snap["assets"], snap["macro"]),
+        ]
+        for ds_name, prices_data, macro_data in datasets:
+            for mode in ("4060", "9Alt"):
+                cfg_copy = copy.deepcopy(self.cfg)
+                cfg_copy["meta"]["mode"] = mode
+                for rtype in ("daily", "weekly", "monthly"):
+                    text = report.build_report(rtype, cfg_copy, prices_data, macro_data, self.now)
+                    chunks = report.split_telegram_chunks(text, max_len=3800)
+                    self.assertGreaterEqual(len(chunks), 1, msg=f"{ds_name}/{mode}/{rtype} produced 0 chunks")
+                    for idx, ch in enumerate(chunks, start=1):
+                        self.assertLessEqual(
+                            len(ch), 3800,
+                            msg=f"{ds_name}/{mode}/{rtype} chunk {idx} exceeded 3800 chars ({len(ch)})",
+                        )
+                        u16 = len(ch.encode("utf-16-le")) // 2
+                        self.assertLessEqual(
+                            u16, 4096,
+                            msg=f"{ds_name}/{mode}/{rtype} chunk {idx} exceeded 4096 UTF-16 units ({u16})",
+                        )
+                        errs = validator.validate(ch)
+                        self.assertEqual(
+                            errs, [],
+                            msg=f"Invalid Telegram HTML in {ds_name}/{mode}/{rtype} chunk {idx}: {errs}",
+                        )
+
+    def test_mobile_pre_line_widths_and_no_emojis_in_pre(self):
+        root = Path(__file__).resolve().parent.parent
+        snap = json.loads((root / "data" / "market_snapshot.json").read_text(encoding="utf-8"))
+        wide_emojis = ("🟢", "🟡", "🔴", "🔥", "🎯", "📊", "📈", "🗓️", "⚠️", "🚀", "💼", "🏛️")
+
+        pre_count = 0
+        for rtype in ("daily", "weekly", "monthly"):
+            text = report.build_report(rtype, self.cfg, snap["assets"], snap["macro"], self.now)
+            for match in re.finditer(r"<pre>([\s\S]*?)</pre>", text):
+                pre_count += 1
+                inner = match.group(1)
+                for line in inner.splitlines():
+                    visible = html.unescape(line)
+                    self.assertLessEqual(
+                        len(visible), 36,
+                        msg=f"{rtype} <pre> line exceeds 36 chars ({len(visible)}): {visible!r}",
+                    )
+                    for em in wide_emojis:
+                        self.assertNotIn(
+                            em, visible,
+                            msg=f"{rtype} <pre> line contains wide emoji {em!r}: {visible!r}",
+                        )
+        self.assertGreaterEqual(pre_count, 3, msg="Expected <pre> tables in weekly and monthly reports")
+
+    def test_daily_weekly_monthly_cycle_content_and_priority(self):
+        root = Path(__file__).resolve().parent.parent
+        snap = json.loads((root / "data" / "market_snapshot.json").read_text(encoding="utf-8"))
+
+        # Daily: action queue BEFORE expandable technical details, Pha 1, bars, HYPE/ZEC warnings, live x
+        daily = report.build_report("daily", self.cfg, snap["assets"], snap["macro"], self.now)
+        idx_buy = daily.find("ƯU TIÊN MUA NGAY")
+        idx_red = daily.find("ĐỨNG NGOÀI")
+        idx_tech = daily.find("<blockquote expandable>")
+        self.assertGreater(idx_buy, 0)
+        self.assertGreater(idx_red, idx_buy)
+        self.assertGreater(idx_tech, idx_red, msg="Action queue must appear before expandable tech cards")
+        self.assertIn("Pha 1", daily)
+        self.assertTrue("▓" in daily and "░" in daily)
+        self.assertIn("HYPE", daily)
+        self.assertIn("FDV", daily)
+        self.assertIn("ZEC", daily)
+        self.assertIn("10/07/27", daily)
+        self.assertRegex(daily, r"\d+(?:\.\d+)?x")
+
+        # Weekly: historical BTC cycles, all 4 tiers, all 11 coins, Spot vs 5-Tranche, 4 phases
+        weekly = report.build_report("weekly", self.cfg, snap["assets"], snap["macro"], self.now)
+        for token in ("116x", "21.9x", "8.1x", "MID-CAP BẬT MẠNH", "LARGE-CAP TĂNG TRƯỞNG", "MỎ NEO CORE", "NÓNG / CHỜ CHIẾT KHẤU"):
+            self.assertIn(token, weekly)
+        for a in self.cfg["assets"]:
+            self.assertIn(a["symbol"], weekly)
+        for token in ("40/60 Spot", "40/60 Gom 5Đ", "9-Alt Spot", "9-Alt Gom 5Đ", "Pha 1", "Pha 2", "Pha 3", "Pha 4"):
+            self.assertIn(token, weekly)
+
+        # Monthly: BTC.D, countdown milestones, VN legal decrees, risk caps, EMA21
+        monthly = report.build_report("monthly", self.cfg, snap["assets"], snap["macro"], self.now)
+        for token in ("BTC.D", "30/09/2027", "04/2028", "05/2025", "284/2026", "427/2026", "10/07/2027", "SOL+RAY", "EMA21"):
+            self.assertIn(token, monthly)
+
+    def test_inline_keyboard_cycle_deeplink_and_priority_ordering(self):
+        # Craft prices where ETH, LINK, NEAR, HBAR are all green; give HBAR 4H buy_now and ETH buy_cautious
+        prices = copy.deepcopy(self.sample_prices)
+        for sym in ("ETH", "LINK", "NEAR", "HBAR"):
+            asset = next(a for a in self.cfg["assets"] if a["symbol"] == sym)
+            prices[sym]["price"] = float(asset["buyZones"]["probe"]) * 0.95
+            prices[sym]["zoneEval"] = report.evaluate_buy_wait_zones(prices[sym]["price"], asset["buyZones"])
+            prices[sym]["entryTrigger"] = {"code": "buy_ok", "label": "OK"}
+        prices["HBAR"]["entryTrigger"] = {"code": "buy_now", "label": "4H buy_now"}
+        prices["NEAR"]["entryTrigger"] = {"code": "buy_now", "label": "4H buy_now"}
+        prices["ETH"]["entryTrigger"] = {"code": "buy_cautious", "label": "4H down"}
+
+        kb = report.build_telegram_keyboard(self.cfg, prices)
+        all_btns = [btn for row in kb["inline_keyboard"] for btn in row]
+
+        cycle_btns = [b for b in all_btns if "?tab=cycle" in b["url"]]
+        buy_btns = [b for b in all_btns if "?action=buy" in b["url"]]
+        self.assertEqual(len(cycle_btns), 1)
+        self.assertIn("Chiến lược Chu kỳ", cycle_btns[0]["text"])
+        self.assertEqual(len(buy_btns), 1)
+
+        binance_btns = [b for b in all_btns if "app.binance.com/vi/trade/" in b["url"]]
+        self.assertGreaterEqual(len(binance_btns), 2)
+        for btn in binance_btns:
+            self.assertTrue(btn["text"].startswith("🟢 "))
+            self.assertNotIn("🟡", btn["text"])
+            self.assertNotIn("Binance", btn["text"])
+
+        # HBAR (buy_now, higher upside) and NEAR (buy_now) must rank #1/#2, pushing buy_cautious ETH out of top 4
+        ordered_syms = [b["text"].replace("🟢 ", "") for b in binance_btns]
+        self.assertEqual(len(ordered_syms), 4)
+        self.assertEqual(ordered_syms[:2], ["HBAR", "NEAR"])
+        self.assertNotIn("ETH", ordered_syms)
+
+    def test_chunk_splitter_oversized_expandable_block_preserves_valid_html(self):
+        lines = ["<blockquote expandable><b>📡 OVERSIZED TEST</b>"]
+        for i in range(120):
+            lines.append(f"• Coin <b>SYM{i:03d}</b> <code>${100 + i:.2f}</code> · EMA20 <code>$99.00</code> · OB: 55/45% &amp; OI: <code>$10.0M</code>")
+        lines[-1] = lines[-1] + "</blockquote>"
+        huge_block = "\n".join(lines)
+        self.assertGreater(len(huge_block), 6000)
+
+        chunks = report.split_telegram_chunks(huge_block, max_len=3800)
+        self.assertGreaterEqual(len(chunks), 2)
+        validator = TelegramHtmlValidator()
+        for idx, ch in enumerate(chunks, start=1):
+            self.assertLessEqual(len(ch), 3800, msg=f"Oversized chunk {idx} exceeded 3800 chars")
+            self.assertTrue(ch.startswith("<blockquote expandable>"), msg=f"Chunk {idx} lost opening wrapper")
+            self.assertTrue(ch.endswith("</blockquote>"), msg=f"Chunk {idx} lost closing wrapper")
+            self.assertEqual(validator.validate(ch), [], msg=f"Chunk {idx} invalid Telegram HTML")
+
+    def test_graceful_fallback_when_cycle_research_missing_and_btc_above_ath(self):
+        prices_high = copy.deepcopy(self.sample_prices)
+        prices_high["BTC"]["price"] = 140000.0
+        prices_high["BTC"]["zoneEval"] = report.evaluate_buy_wait_zones(140000.0, self.cfg["assets"][0]["buyZones"])
+        # Also test zero-price edge case on a non-BTC coin
+        prices_high["ZEC"]["price"] = 0.0
+
+        validator = TelegramHtmlValidator()
+        for rtype in ("daily", "weekly", "monthly"):
+            text = report.build_report(rtype, self.cfg, prices_high, self.sample_macro, self.now, cycle_research={})
+            self.assertNotRegex(text, r"--\d", msg=f"{rtype} emitted double-minus before number when BTC > ATH")
+            if rtype in ("daily", "monthly"):
+                self.assertIn("Vượt ATH", text)
+            chunks = report.split_telegram_chunks(text, max_len=3800)
+            self.assertGreaterEqual(len(chunks), 1)
+            for ch in chunks:
+                self.assertLessEqual(len(ch), 3800)
+                self.assertEqual(validator.validate(ch), [])
 
 
 if __name__ == "__main__":
