@@ -112,11 +112,33 @@
     };
   }
 
+  function evaluateEntryTrigger(zoneEval, trend4h, rsi4h) {
+    const light = zoneEval?.light || 'yellow';
+    const code4h = trend4h?.code || 'unknown';
+    if (light === 'red') return { code: 'stay_out', label: '🔴 1D Đỏ — đứng ngoài (bỏ qua 4H)' };
+    if (light === 'yellow') {
+      if (code4h === 'hot_up' || (typeof rsi4h === 'number' && rsi4h >= 65)) {
+        return { code: 'wait_hot', label: '⏳ 4H đang nóng — tuyệt đối không FOMO' };
+      }
+      return { code: 'wait_dip', label: '⏳ Chờ chỉnh thêm về vùng mua' };
+    }
+    if (['up', 'rebound', 'turning_up'].includes(code4h)) {
+      return { code: 'buy_now', label: '🎯 Bấm cò đẹp — 4H xác nhận bật lên' };
+    }
+    if (code4h === 'hot_up') return { code: 'buy_pullback', label: '✅ Trong vùng mua — canh nhịp test EMA20 4H' };
+    if (code4h === 'oversold_down') return { code: 'buy_split_oversold', label: '🎯 4H quá bán — rải mua từng phần' };
+    if (code4h === 'pullback') return { code: 'buy_limit', label: '✅ Mua dần quanh hỗ trợ 4H' };
+    if (code4h === 'down') return { code: 'buy_cautious', label: '⚠️ 4H đang rơi — mua 50% + Limit thấp hơn 3–5%' };
+    return { code: 'buy_ok', label: '✅ Trong vùng mua — giải ngân theo kế hoạch' };
+  }
+
   function getAssetMarket(asset) {
     const snap = marketSnapshot?.assets?.[asset.symbol] || {};
     const live = liveData[asset.symbol] || {};
     const price = live.price || snap.price || asset.refPriceUsd;
     const rsi14 = snap.rsi14 ?? null;
+    const zoneEval = evaluateZones(price, asset.buyZones, rsi14);
+    const entryTrigger = evaluateEntryTrigger(zoneEval, snap.trend4h, snap.rsi14_4h);
     return {
       ...snap,
       ...live,
@@ -127,7 +149,8 @@
       vol24hUsd: live.vol24hUsd || snap.vol24hUsd || 0,
       oiUsd: snap.oiUsd || live.oiUsd || null,
       fundingRatePct: live.fundingRatePct ?? snap.fundingRatePct ?? null,
-      zoneEval: evaluateZones(price, asset.buyZones, rsi14),
+      zoneEval,
+      entryTrigger,
     };
   }
 
@@ -325,10 +348,11 @@
             </div>
             <div class="mono" style="margin-top:2px;">${fmtUsd(m.price)} <span class="${m.change24h >= 0 ? 'text-success' : 'text-danger'}">${m.change24h >= 0 ? '▲' : '▼'}${fmtPct(m.change24h)}</span></div>
           </th>
-          <td data-label="EMA & RSI">
+          <td data-label="EMA & RSI (1D / 4H)">
             <div class="tech-stack mono">
-              <div>20: <strong>${fmtUsd(m.ema20)}</strong> • 50: <strong>${fmtUsd(m.ema50)}</strong></div>
-              <div>200: <strong>${fmtUsd(m.ema200)}</strong>${m.rsi14 ? ` • RSI: <strong>${m.rsi14.toFixed(0)}</strong>` : ''}</div>
+              <div><strong>1D</strong> 20: ${fmtUsd(m.ema20)} • 50: ${fmtUsd(m.ema50)}</div>
+              <div>200: ${fmtUsd(m.ema200)}${m.rsi14 ? ` • RSI: <strong>${m.rsi14.toFixed(0)}</strong>` : ''}</div>
+              <div class="muted"><strong>4H</strong> 20: ${fmtUsd(m.ema20_4h)} • 50: ${fmtUsd(m.ema50_4h)}${m.rsi14_4h ? ` • RSI: <strong>${m.rsi14_4h.toFixed(0)}</strong>` : ''}</div>
             </div>
           </td>
           <td data-label="Vol & OI">
@@ -338,15 +362,17 @@
             </div>
           </td>
           <td data-label="Order Book (OB)">${obHtml}</td>
-          <td data-label="Xu hướng">
+          <td data-label="Xu hướng (1D & 4H)">
             <div class="tech-stack">
-              <div>${m.trend?.label || 'Đang cập nhật'}</div>
+              <div><strong>1D:</strong> ${m.trend?.label || 'Đang cập nhật'}</div>
+              <div><strong>4H:</strong> ${m.trend4h?.label || 'Đang cập nhật'}</div>
               <div class="muted">${a.watchNote}</div>
             </div>
           </td>
-          <td data-label="Đèn tín hiệu & Vùng giá">
+          <td data-label="Đèn 1D & Bấm Cò 4H">
             <div class="tech-stack">
               <div><span class="signal-pill ${z.cls}">${z.badge}</span></div>
+              <div><strong>${m.entryTrigger?.label || ''}</strong></div>
               <div>Mua: <strong class="mono">${z.buyText}</strong></div>
               <div class="muted">${z.waitText}</div>
             </div>
@@ -609,10 +635,12 @@
     for (const a of baseConfig.assets) {
       const m = getAssetMarket(a);
       const obTxt = m.ob ? `OB Mua ${m.ob.bidPct.toFixed(0)}% / Bán ${m.ob.askPct.toFixed(0)}%` : 'OB --';
+      const zIcon = m.zoneEval.light === 'green' ? '🟢' : (m.zoneEval.light === 'red' ? '🔴' : '🟡');
       lines.push(
-        `${m.change24h >= 0 ? '🟢' : '🔻'} ${a.symbol}: ${fmtUsd(m.price)} (${fmtPct(m.change24h)}) | EMA20 ${fmtUsd(m.ema20)} / 50 ${fmtUsd(m.ema50)} / 200 ${fmtUsd(m.ema200)}`,
+        `${zIcon} ${a.symbol}: ${fmtUsd(m.price)} (${fmtPct(m.change24h)}) | 1D EMA20 ${fmtUsd(m.ema20)} / 50 ${fmtUsd(m.ema50)} / 200 ${fmtUsd(m.ema200)}`,
+        `   • 4H EMA20 ${fmtUsd(m.ema20_4h)} / 50 ${fmtUsd(m.ema50_4h)} → ${m.trend4h?.label || '--'}`,
         `   • Vol: ${fmtCompactUsd(m.vol24hUsd)} | OI: ${fmtCompactUsd(m.oiUsd)} | ${obTxt}`,
-        `   • ${m.trend?.label || '--'} | ${m.zoneEval.badge} (Mua: ${m.zoneEval.buyText} | ${m.zoneEval.waitText})`
+        `   • ${m.trend?.label || '--'} | ${m.zoneEval.badge} → ${m.entryTrigger?.label || ''}`
       );
     }
     const held = baseConfig.assets.filter((a) => holdings[a.symbol].qty > 0);
@@ -636,7 +664,7 @@
     const z = m.zoneEval;
     const banner = $('qb-zone-banner');
     banner.className = `alert-box ${z.cls}`;
-    banner.innerHTML = `<strong>${z.badge}</strong> — Mua: <code>${z.buyText}</code> | ${z.waitText} <br/><span class="muted">${m.trend?.label || ''}</span>`;
+    banner.innerHTML = `<strong>${z.badge}</strong> — <strong>${m.entryTrigger?.label || ''}</strong><br/>Mua: <code>${z.buyText}</code> | ${z.waitText}<br/><span class="muted">1D: ${m.trend?.label || '--'} • 4H: ${m.trend4h?.label || '--'}</span>`;
 
     const exName = baseConfig?.meta?.exchangeName || 'Binance';
     const bLink = $('qb-binance-link');

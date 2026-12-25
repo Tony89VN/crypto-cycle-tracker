@@ -179,6 +179,64 @@ def classify_trend(price: float, ema20: float | None, ema50: float | None, ema20
     return {"code": "sideways", "label": "↔️ Đi ngang tích lũy"}
 
 
+def classify_trend_4h(
+    price: float,
+    ema20_4h: float | None,
+    ema50_4h: float | None,
+    rsi14_4h: float | None,
+) -> dict[str, str]:
+    if ema20_4h is None or ema50_4h is None:
+        return {"code": "unknown", "label": "⚪ 4H chưa đủ dữ liệu"}
+    above20 = price >= ema20_4h
+    above50 = price >= ema50_4h
+    golden = ema20_4h >= ema50_4h
+
+    if above20 and above50 and golden:
+        if rsi14_4h is not None and rsi14_4h >= 68:
+            return {"code": "hot_up", "label": "🔥 4H Tăng nóng (trên EMA20/50, RSI cao)"}
+        return {"code": "up", "label": "🟢 4H Tăng (trên EMA20/50)"}
+    if above20 and above50 and not golden:
+        return {"code": "turning_up", "label": "↗️ 4H Đảo chiều lên (vượt EMA20/50)"}
+    if above20 and not above50:
+        return {"code": "rebound", "label": "↗️ 4H Tạo đáy / Hồi (cắt lên EMA20)"}
+    if not above20 and above50:
+        return {"code": "pullback", "label": "🟡 4H Chỉnh nhẹ (dưới EMA20, trên EMA50)"}
+    if rsi14_4h is not None and rsi14_4h <= 32:
+        return {"code": "oversold_down", "label": "⚡ 4H Quá bán sâu (dưới EMA20/50, RSI thấp)"}
+    return {"code": "down", "label": "🔻 4H Giảm (dưới EMA20/50)"}
+
+
+def evaluate_entry_trigger(
+    zone_eval: dict[str, Any],
+    trend4h: dict[str, str] | None,
+    rsi14_4h: float | None = None,
+) -> dict[str, str]:
+    """Combine 1D Traffic-Light zone with 4H timing filter to advise execution timing."""
+    light = zone_eval.get("light", "yellow")
+    code4h = (trend4h or {}).get("code", "unknown")
+
+    if light == "red":
+        return {"code": "stay_out", "label": "🔴 1D Đỏ — đứng ngoài (bỏ qua 4H)"}
+
+    if light == "yellow":
+        if code4h == "hot_up" or (rsi14_4h is not None and rsi14_4h >= 65):
+            return {"code": "wait_hot", "label": "⏳ 4H đang nóng — tuyệt đối không FOMO"}
+        return {"code": "wait_dip", "label": "⏳ Chờ chỉnh thêm về vùng mua"}
+
+    # light == "green"
+    if code4h in ("up", "rebound", "turning_up"):
+        return {"code": "buy_now", "label": "🎯 Bấm cò đẹp — 4H xác nhận bật lên"}
+    if code4h == "hot_up":
+        return {"code": "buy_pullback", "label": "✅ Trong vùng mua — canh nhịp test EMA20 4H"}
+    if code4h == "oversold_down":
+        return {"code": "buy_split_oversold", "label": "🎯 4H quá bán — rải mua từng phần"}
+    if code4h == "pullback":
+        return {"code": "buy_limit", "label": "✅ Mua dần quanh hỗ trợ 4H"}
+    if code4h == "down":
+        return {"code": "buy_cautious", "label": "⚠️ 4H đang rơi — mua 50% + Limit thấp hơn 3–5%"}
+    return {"code": "buy_ok", "label": "✅ Trong vùng mua — giải ngân theo kế hoạch"}
+
+
 def evaluate_buy_wait_zones(price: float, zones: dict[str, float], rsi14: float | None = None) -> dict[str, Any]:
     """Traffic-light signal: green = buyable, yellow = wait (within +20% above probe), red = stop/stay out (>+20% or RSI>=70)."""
     probe = float(zones["probe"])
@@ -292,6 +350,17 @@ def fetch_okx_technical(sym: str) -> dict[str, Any]:
     except Exception as exc:
         print(f"[WARN] OKX candles failed for {sym}: {exc}", file=sys.stderr)
 
+    # 2b. 4H candles (100 bars ≈ 16.6 days -> EMA20/50 4H + RSI14 4H for entry timing)
+    try:
+        cd4 = http_get_json(f"{OKX_BASE}/market/candles?instId={inst_spot}&bar=4H&limit=100", timeout=12).get("data", [])
+        if cd4:
+            closes_4h = [float(x[4]) for x in reversed(cd4)]
+            out["ema20_4h"] = compute_ema(closes_4h, 20)
+            out["ema50_4h"] = compute_ema(closes_4h, 50)
+            out["rsi14_4h"] = compute_rsi(closes_4h, 14)
+    except Exception as exc:
+        print(f"[WARN] OKX 4H candles failed for {sym}: {exc}", file=sys.stderr)
+
     # 3. Order Book depth (top 50 bids & asks)
     try:
         ob = http_get_json(f"{OKX_BASE}/market/books?instId={inst_spot}&sz=50", timeout=10).get("data", [])
@@ -378,9 +447,14 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
         ema50 = tech.get("ema50")
         ema200 = tech.get("ema200")
         rsi14 = tech.get("rsi14")
+        ema20_4h = tech.get("ema20_4h")
+        ema50_4h = tech.get("ema50_4h")
+        rsi14_4h = tech.get("rsi14_4h")
         ob = tech.get("ob")
         trend = classify_trend(price, ema20, ema50, ema200, rsi14)
+        trend4h = classify_trend_4h(price, ema20_4h, ema50_4h, rsi14_4h)
         zones = evaluate_buy_wait_zones(price, asset["buyZones"], rsi14)
+        entry_trigger = evaluate_entry_trigger(zones, trend4h, rsi14_4h)
 
         prices[sym] = {
             "price": price,
@@ -393,12 +467,17 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
             "ema50": ema50,
             "ema200": ema200,
             "rsi14": round(rsi14, 1) if rsi14 is not None else None,
+            "ema20_4h": ema20_4h,
+            "ema50_4h": ema50_4h,
+            "rsi14_4h": round(rsi14_4h, 1) if rsi14_4h is not None else None,
             "ob": ob,
             "oiUsd": oi_usd,
             "oiSource": oi_note,
             "fundingRatePct": round(funding_pct, 4) if funding_pct is not None else None,
             "trend": trend,
+            "trend4h": trend4h,
             "zoneEval": zones,
+            "entryTrigger": entry_trigger,
             "source": tech.get("source") or hl.get("source") or "Ref",
         }
         time.sleep(0.08)  # gentle pacing for public OKX endpoints
@@ -547,8 +626,15 @@ def format_coin_block(asset: dict[str, Any], p: dict[str, Any], report_type: str
     ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], asset["buyZones"], p.get("rsi14"))
     light_icon = ze.get("emoji", "🟡")
 
-    ema_str = f"EMA20 <code>{fmt_usd(p.get('ema20'))}</code> | 50 <code>{fmt_usd(p.get('ema50'))}</code> | 200 <code>{fmt_usd(p.get('ema200'))}</code>"
-    rsi_part = f" | RSI14: <b>{p['rsi14']:.0f}</b>" if p.get("rsi14") is not None else ""
+    ema_str = f"1D EMA20 <code>{fmt_usd(p.get('ema20'))}</code> | 50 <code>{fmt_usd(p.get('ema50'))}</code> | 200 <code>{fmt_usd(p.get('ema200'))}</code>"
+    rsi1d = f"1D:<b>{p['rsi14']:.0f}</b>" if p.get("rsi14") is not None else ""
+    rsi4h = f"4H:<b>{p['rsi14_4h']:.0f}</b>" if p.get("rsi14_4h") is not None else ""
+    rsi_vals = " / ".join(x for x in (rsi1d, rsi4h) if x)
+    rsi_part = f" | RSI {rsi_vals}" if rsi_vals else ""
+
+    t4 = p.get("trend4h") or classify_trend_4h(p["price"], p.get("ema20_4h"), p.get("ema50_4h"), p.get("rsi14_4h"))
+    et = p.get("entryTrigger") or evaluate_entry_trigger(ze, t4, p.get("rsi14_4h"))
+    ema4h_str = f"4H EMA20 <code>{fmt_usd(p.get('ema20_4h'))}</code> | 50 <code>{fmt_usd(p.get('ema50_4h'))}</code> → {html.escape(t4.get('label', '--'))}"
 
     vol_ratio = p.get("volRatio20d")
     vol_tag = ""
@@ -579,10 +665,12 @@ def format_coin_block(asset: dict[str, Any], p: dict[str, Any], report_type: str
     return "\n".join([
         f"{light_icon} <b>{sym}</b>: <code>{fmt_usd(p['price'])}</code> ({ch_arrow} {ch_lbl}: <b>{fmt_pct(ch)}</b>){rsi_part}",
         f"   • {ema_str}",
+        f"   • {ema4h_str}",
         f"   • {vol_str} | {oi_str}",
         f"   • {ob_str}",
         f"   • Xu hướng: {trend_lbl}",
-        f"   • <b>{html.escape(ze['badge'])}</b> | Mua: <code>{html.escape(ze['buyZoneText'])}</code> | {html.escape(ze['waitZoneText'])}",
+        f"   • <b>{html.escape(ze['badge'])}</b> → {html.escape(et['label'])}",
+        f"   • Mua: <code>{html.escape(ze['buyZoneText'])}</code> | {html.escape(ze['waitZoneText'])}",
     ])
 
 
@@ -606,14 +694,14 @@ def build_report(
 
     titles = {
         "daily": "📊 BÁO CÁO KỸ THUẬT &amp; DÒNG TIỀN CRYPTO HẰNG NGÀY",
-        "weekly": "📈 BÁO CÁO PHÂN TÍCH CRYPTO TUẦN (EMA • VOL • OB • OI)",
+        "weekly": "📈 BÁO CÁO PHÂN TÍCH CRYPTO TUẦN (1D/4H • VOL • OB • OI)",
         "monthly": "🗓️ BÁO CÁO CHU KỲ, KỸ THUẬT &amp; PHÁP LÝ THÁNG",
     }
     header = titles.get(report_type, titles["daily"])
     lines: list[str] = [
         f"<b>{header}</b>",
         f"🕒 <i>{date_str}</i> | Chế độ: <code>{'40/60 Chuẩn' if meta.get('mode') == '4060' else '100% 9 Altcoin'}</code>",
-        "🚦 <b>Đèn tín hiệu:</b> 🟢 Mua được  |  🟡 Chờ chỉnh  |  🔴 Dừng đứng ngoài",
+        "🚦 <b>Đèn 1D:</b> 🟢 Mua được | 🟡 Chờ chỉnh | 🔴 Dừng đứng ngoài  •  🎯 <b>4H:</b> Lọc bấm cò",
         "",
         "<b>1. TỔNG QUAN VĨ MÔ &amp; CHU KỲ</b>",
         f"• <b>BTC</b>: <code>{fmt_usd(btc_p)}</code> ({fmt_pct(prices['BTC']['change24h'])} 24h | {fmt_pct(prices['BTC']['change7d'])} 7d) | Cách ATH: <b>-{dd_ath:.1f}%</b>",

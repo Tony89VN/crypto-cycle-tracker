@@ -81,10 +81,28 @@ class TestCryptoReportEngine(unittest.TestCase):
         # Overbought RSI >= 70 above buy zone triggers red
         self.assertEqual(report.evaluate_buy_wait_zones(49000, zones, rsi14=75.0)["light"], "red")
 
+    def test_4h_trend_and_entry_trigger(self):
+        # 4H rebound above EMA20 but below EMA50
+        t4_rebound = report.classify_trend_4h(102.0, 100.0, 105.0, 48.0)
+        self.assertEqual(t4_rebound["code"], "rebound")
+        # 4H falling below EMA20 & EMA50
+        t4_down = report.classify_trend_4h(95.0, 100.0, 105.0, 38.0)
+        self.assertEqual(t4_down["code"], "down")
+        # 4H hot uptrend
+        t4_hot = report.classify_trend_4h(115.0, 108.0, 102.0, 72.0)
+        self.assertEqual(t4_hot["code"], "hot_up")
+
+        # Entry trigger matrix
+        self.assertEqual(report.evaluate_entry_trigger({"light": "green"}, t4_rebound, 48.0)["code"], "buy_now")
+        self.assertEqual(report.evaluate_entry_trigger({"light": "green"}, t4_down, 38.0)["code"], "buy_cautious")
+        self.assertEqual(report.evaluate_entry_trigger({"light": "yellow"}, t4_hot, 72.0)["code"], "wait_hot")
+        self.assertEqual(report.evaluate_entry_trigger({"light": "red"}, t4_hot, 72.0)["code"], "stay_out")
+
     def test_daily_weekly_monthly_reports_and_keyboard(self):
         for rtype in ("daily", "weekly", "monthly"):
             text = report.build_report(rtype, self.cfg, self.sample_prices, self.sample_macro, self.now)
             self.assertIn("EMA20", text)
+            self.assertIn("4H EMA20", text)
             self.assertIn("Vol24h:", text)
             self.assertIn("OB:", text)
             self.assertIn("OI", text)
