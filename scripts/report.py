@@ -1817,6 +1817,9 @@ def send_charts(
             stats[sym] = {
                 "symbol": sym,
                 "price": c.get("livePrice"),
+                "ema200": pd.get("ema200"),
+                "ema50": pd.get("ema50"),
+                "volRatio20d": pd.get("volRatio20d"),
                 "light": (c.get("zoneEval") or {}).get("light"),
                 "zoneEval": c.get("zoneEval"),
                 "rsi14": pd.get("rsi14"),

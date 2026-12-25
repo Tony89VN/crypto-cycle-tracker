@@ -519,6 +519,48 @@ class ChartsSendingTests(unittest.TestCase):
         self.assertEqual(report.select_chart_symbols("daily", m), ["A", "B", "C", "D"])
         self.assertEqual(report.select_chart_symbols("weekly", m), ["BTC", "ETH"])
 
+    def test_send_charts_forwards_overview_stats(self):
+        import types
+        from unittest import mock
+
+        captured = {}
+        fake_charts = types.ModuleType("charts")
+
+        def fake_overview(stats, out_path):
+            captured["stats"] = stats
+            return out_path
+
+        fake_charts.render_market_overview = fake_overview
+        fake_charts.fetch_candles = mock.Mock(return_value=[])
+        fake_charts.render_coin_chart = mock.Mock()
+        fake_charts.render_coin_chart_4h = mock.Mock()
+
+        cfg = {"assets": [{"symbol": "BTC", "name": "Bitcoin", "buyZones": {"probe": 70000, "main": 65000, "deep": 60000}}]}
+        prices = {
+            "BTC": {
+                "price": 68000.0,
+                "ema200": 75000.0,
+                "ema50": 71000.0,
+                "volRatio20d": 1.35,
+                "rsi14": 42.5,
+                "zoneEval": {"light": "green", "shortBadge": "🟢 MUA CHÍNH"},
+            }
+        }
+        sender = mock.Mock()
+        with mock.patch.dict(sys.modules, {"charts": fake_charts}):
+            sent = report.send_charts("T", "C", "daily", cfg, prices, {}, sender=sender)
+
+        self.assertEqual(sent, 3)  # overview + BTC 1D + BTC 4H
+        btc = captured["stats"]["BTC"]
+        self.assertEqual(btc["price"], 68000.0)
+        self.assertEqual(btc["ema200"], 75000.0)
+        self.assertEqual(btc["ema50"], 71000.0)
+        self.assertEqual(btc["volRatio20d"], 1.35)
+        self.assertEqual(btc["rsi14"], 42.5)
+        self.assertEqual(btc["light"], "green")
+        self.assertEqual(btc["zoneEval"], prices["BTC"]["zoneEval"])
+        self.assertEqual(btc["buyZones"], cfg["assets"][0]["buyZones"])
+
 
 if __name__ == "__main__":
     unittest.main()
