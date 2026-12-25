@@ -1211,7 +1211,7 @@ def _build_daily_report(
     blocks.extend(_format_expandable_tech_sections(cfg, prices, "daily"))
     blocks.append(
         "\n".join([
-            "👇 <i>Chạm nút dưới: Mở Binance Spot, Ghi lệnh hoặc xem Bản đồ Chu kỳ.</i>",
+            "👇 <i>Chạm nút tab bên dưới hoặc <b>\"📊 Mở App\"</b> góc trái ô chat để mở Web App ngay trong Telegram (nút 🟢 mở thẳng app Binance).</i>",
             "<i>⚠️ Mô hình chu kỳ &amp; kỹ thuật hỗ trợ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
         ])
     )
@@ -1384,7 +1384,7 @@ def _build_weekly_report(
     blocks.extend(_format_expandable_tech_sections(cfg, prices, "weekly"))
     blocks.append(
         "\n".join([
-            "👇 <i>Mở Web App tab Chiến lược Chu kỳ để stress-test 10x–20x &amp; lọc kịch bản.</i>",
+            "👇 <i>Chạm nút tab bên dưới hoặc <b>\"📊 Mở App\"</b> góc trái ô chat để mở Web App ngay trong Telegram &amp; stress-test 10x–20x.</i>",
             "<i>⚠️ Mô hình chu kỳ &amp; kỹ thuật hỗ trợ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
         ])
     )
@@ -1491,7 +1491,7 @@ def _build_monthly_report(
     blocks.extend(_format_expandable_tech_sections(cfg, prices, "monthly"))
     blocks.append(
         "\n".join([
-            "👇 <i>Chạm nút dưới để rà soát Bản đồ Chu kỳ hoặc ghi lệnh định kỳ trên Web App.</i>",
+            "👇 <i>Chạm nút tab bên dưới hoặc <b>\"📊 Mở App\"</b> góc trái ô chat để mở Web App ngay trong Telegram.</i>",
             "<i>⚠️ Thông tin chu kỳ &amp; pháp lý mang tính tham khảo kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
         ])
     )
@@ -1531,7 +1531,7 @@ def build_telegram_keyboard(
     prices: dict[str, dict[str, Any]],
     cycle_research: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build Telegram inline keyboard with priority-sorted Binance Spot + Quick-Buy + Cycle Strategy deep links."""
+    """Build Telegram inline keyboard: Binance Spot universal links (url) + Mini App buttons (web_app)."""
     web_url = cfg["meta"].get("webAppUrl", DEFAULT_WEB_APP_URL).rstrip("/") + "/"
     sheets_url = cfg["meta"].get("googleSheetsUrl", "")
     cr = load_cycle_research() if cycle_research is None else cycle_research
@@ -1544,21 +1544,28 @@ def build_telegram_keyboard(
         key=lambda item: metrics["coins"].get(item[0], {}).get("priorityKey", (9, 9, 0.0, 0.0)),
     )
 
-    rows: list[list[dict[str, str]]] = []
+    rows: list[list[dict[str, Any]]] = []
     for sym, pr, _ in sorted_buys[:4]:
         ex_url = get_exchange_spot_url(cfg, sym)
         q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
         rows.append([
             {"text": f"🟢 {sym}", "url": ex_url},
-            {"text": f"📝 Ghi lệnh {sym}", "url": q_url},
+            {"text": f"📝 Ghi lệnh {sym}", "web_app": {"url": q_url}},
         ])
 
+    # Compact 2x3 Mini App navigation grid matching index.html tab IDs (short iPhone-friendly labels)
     rows.append([
-        {"text": "📊 Chiến lược Chu kỳ", "url": f"{web_url}?tab=cycle"},
-        {"text": "🛒 Ghi lệnh nhanh", "url": f"{web_url}?action=buy"},
+        {"text": "📊 Kỹ thuật", "web_app": {"url": f"{web_url}?tab=tech"}},
+        {"text": "🗺️ Chu kỳ", "web_app": {"url": f"{web_url}?tab=cycle"}},
+        {"text": "💼 Danh mục", "web_app": {"url": f"{web_url}?tab=portfolio"}},
+    ])
+    rows.append([
+        {"text": "🎯 5 Đợt VA", "web_app": {"url": f"{web_url}?tab=va"}},
+        {"text": "🛒 Ghi lệnh", "web_app": {"url": f"{web_url}?action=buy"}},
+        {"text": "📈 Chốt lời", "web_app": {"url": f"{web_url}?tab=sim"}},
     ])
     if sheets_url:
-        rows.append([{"text": "📑 Google Sheets danh mục", "url": sheets_url}])
+        rows.append([{"text": "📊 Google Sheets", "url": sheets_url}])
 
     return {"inline_keyboard": rows}
 
@@ -1714,6 +1721,43 @@ def send_telegram_message(
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Telegram HTTP {exc.code}: {err_body}") from exc
+
+
+def set_telegram_menu_button(
+    token: str,
+    web_app_url: str,
+    chat_id: str | None = None,
+    text: str = "📊 Mở App",
+) -> dict[str, Any]:
+    """Configure Telegram's persistent bottom-left chat Menu Button to open the Mini App."""
+    api_url = f"https://api.telegram.org/bot{token}/setChatMenuButton"
+    body_dict: dict[str, Any] = {
+        "menu_button": {
+            "type": "web_app",
+            "text": text,
+            "web_app": {"url": web_app_url},
+        }
+    }
+    if chat_id:
+        body_dict["chat_id"] = chat_id
+
+    payload = json.dumps(body_dict).encode("utf-8")
+    req = urllib.request.Request(
+        api_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            if not body.get("ok"):
+                raise RuntimeError(f"Telegram setChatMenuButton ok=false: {body}")
+            print(f"[OK] Configured Telegram menu button ({text!r})")
+            return body
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Telegram setChatMenuButton HTTP {exc.code}: {err_body}") from exc
 
 
 def build_multipart(
@@ -1918,8 +1962,36 @@ def main() -> int:
         help="Workflow filename (e.g. daily-report.yml) to skip backup schedule runs if already sent today (ICT)",
     )
     parser.add_argument("--charts", action="store_true", help="Also send chart images (or env CHARTS=1)")
+    parser.add_argument(
+        "--set-menu-button",
+        action="store_true",
+        help="Configure Telegram persistent chat Menu Button to open the Mini App and exit",
+    )
     args = parser.parse_args()
     want_charts = args.charts or os.environ.get("CHARTS", "").strip().lower() in ("1", "true", "yes")
+
+    cfg = load_config()
+    web_url = cfg["meta"].get("webAppUrl", DEFAULT_WEB_APP_URL).rstrip("/") + "/"
+
+    if args.set_menu_button:
+        if args.dry_run:
+            preview = {
+                "menu_button": {
+                    "type": "web_app",
+                    "text": "📊 Mở App",
+                    "web_app": {"url": web_url},
+                }
+            }
+            print("--- SET CHAT MENU BUTTON (DRY RUN) ---")
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            return 0
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip() or None
+        if not token:
+            print("[ERROR] Missing TELEGRAM_BOT_TOKEN secret.", file=sys.stderr)
+            return 1
+        set_telegram_menu_button(token, web_url, chat_id=chat_id)
+        return 0
 
     if (
         not args.dry_run
@@ -1935,7 +2007,6 @@ def main() -> int:
             print(f"[INFO] {args.dedupe_workflow} already succeeded today (ICT). Skipping backup slot.")
             return 0
 
-    cfg = load_config()
     cycle_research = load_cycle_research()
     prices, macro = fetch_market_data(cfg["assets"])
 
@@ -1964,6 +2035,12 @@ def main() -> int:
         )
         print(report_html)
         return 1
+
+    try:
+        set_telegram_menu_button(token, web_url, chat_id=chat_id)
+    except Exception as exc:  # noqa: BLE001
+        safe_err = str(exc).replace(token, "***") if token else str(exc)
+        print(f"[WARN] Failed to set Telegram menu button: {safe_err}", file=sys.stderr)
 
     send_telegram_message(token, chat_id, report_html, reply_markup=keyboard)
     if want_charts:

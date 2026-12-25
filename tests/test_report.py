@@ -188,18 +188,28 @@ class TestCryptoReportEngine(unittest.TestCase):
             self.assertIn("OB:", text)
             self.assertIn("OI", text)
             self.assertIn("Xu hướng:", text)
+            self.assertIn("Mở App", text)
             self.assertNotIn(" & ", text)  # ensure valid Telegram HTML escaping
 
         kb = report.build_telegram_keyboard(self.cfg, self.sample_prices)
         self.assertIn("inline_keyboard", kb)
-        self.assertGreaterEqual(len(kb["inline_keyboard"]), 2)
+        self.assertGreaterEqual(len(kb["inline_keyboard"]), 3)
         all_btns = [btn for row in kb["inline_keyboard"] for btn in row]
-        binance_btns = [btn for btn in all_btns if "app.binance.com/vi/trade/" in btn["url"]]
+        for btn in all_btns:
+            self.assertNotEqual(
+                "url" in btn, "web_app" in btn,
+                msg=f"Button must have exactly one of 'url' or 'web_app': {btn!r}",
+            )
+        binance_btns = [btn for btn in all_btns if "url" in btn and "app.binance.com/vi/trade/" in btn["url"]]
         self.assertTrue(len(binance_btns) >= 1)
         for btn in binance_btns:
             self.assertTrue(btn["text"].startswith("🟢 "))
             self.assertNotIn("🟡", btn["text"])
             self.assertNotIn("Binance", btn["text"])
+        sheet_btns = [btn for btn in all_btns if "Google Sheets" in btn["text"]]
+        for btn in sheet_btns:
+            self.assertIn("url", btn)
+            self.assertNotIn("web_app", btn)
 
     def test_holdings_tp_and_rebalance_alerts(self):
         cfg = report.load_config()
@@ -307,12 +317,18 @@ class TestCryptoReportEngine(unittest.TestCase):
         p9_blend_base, r9_blend_base = calc("weight9Alt", "blended", "base")
         p9_blend_bull, _ = calc("weight9Alt", "blended", "bull")
 
-        self.assertAlmostEqual(p40_spot_base, 5.34, delta=0.05)
-        self.assertAlmostEqual(p40_spot_bull, 8.34, delta=0.05)
+        # Spot multiples drift as daily market_snapshot.json refreshes; cross-check against compute_cycle_metrics
+        metrics = report.compute_cycle_metrics(self.cfg, snap["assets"], cr)
+        self.assertAlmostEqual(p40_spot_base, metrics["portfolio"]["4060"]["spotBase"], places=6)
+        self.assertAlmostEqual(p40_spot_bull, metrics["portfolio"]["4060"]["spotBull"], places=6)
+        self.assertAlmostEqual(p9_spot_base, metrics["portfolio"]["9Alt"]["spotBase"], places=6)
+        self.assertGreater(p40_blend_base, p40_spot_base)
+        self.assertGreater(p9_blend_base, p9_spot_base)
+
+        # Blended 5-tranche multiples depend only on static config & research targets
         self.assertAlmostEqual(p40_blend_base, 7.66, delta=0.05)
         self.assertAlmostEqual(p40_blend_bull, 12.08, delta=0.05)
         self.assertAlmostEqual(r40_blend_base, 4.20, delta=0.05)
-        self.assertAlmostEqual(p9_spot_base, 6.41, delta=0.05)
         self.assertAlmostEqual(p9_blend_base, 9.61, delta=0.05)
         self.assertAlmostEqual(p9_blend_bull, 15.75, delta=0.05)
         self.assertAlmostEqual(r9_blend_base, 4.84, delta=0.05)
@@ -429,13 +445,43 @@ class TestCryptoReportEngine(unittest.TestCase):
         kb = report.build_telegram_keyboard(self.cfg, prices)
         all_btns = [btn for row in kb["inline_keyboard"] for btn in row]
 
-        cycle_btns = [b for b in all_btns if "?tab=cycle" in b["url"]]
-        buy_btns = [b for b in all_btns if "?action=buy" in b["url"]]
+        # Mutual exclusivity: every button must have either "url" or "web_app", never both
+        for btn in all_btns:
+            self.assertNotEqual("url" in btn, "web_app" in btn, msg=f"Invalid button: {btn!r}")
+            if "web_app" in btn:
+                self.assertIsInstance(btn["web_app"], dict)
+                self.assertTrue(btn["web_app"]["url"].startswith("https://"))
+
+        # Verify all ?tab=<slug> Mini App links correspond to real id="tab-<slug>" in index.html
+        root = Path(__file__).resolve().parent.parent
+        index_html = (root / "index.html").read_text(encoding="utf-8")
+        real_tab_slugs = set(re.findall(r'id="tab-([a-z0-9_-]+)"', index_html))
+        self.assertGreaterEqual(len(real_tab_slugs), 5)
+
+        webapp_btns = [b for b in all_btns if "web_app" in b]
+        found_tabs = set()
+        for b in webapp_btns:
+            u = b["web_app"]["url"]
+            m = re.search(r"[?&]tab=([a-z0-9_-]+)", u)
+            if m:
+                slug = m.group(1)
+                self.assertIn(slug, real_tab_slugs, msg=f"Tab slug {slug!r} not found in index.html")
+                found_tabs.add(slug)
+        self.assertEqual(found_tabs, {"tech", "cycle", "portfolio", "va", "sim"})
+
+        cycle_btns = [b for b in webapp_btns if "?tab=cycle" in b["web_app"]["url"]]
+        buy_btns = [b for b in webapp_btns if "?action=buy" in b["web_app"]["url"]]
         self.assertEqual(len(cycle_btns), 1)
-        self.assertIn("Chiến lược Chu kỳ", cycle_btns[0]["text"])
+        self.assertIn("Chu kỳ", cycle_btns[0]["text"])
         self.assertEqual(len(buy_btns), 1)
 
-        binance_btns = [b for b in all_btns if "app.binance.com/vi/trade/" in b["url"]]
+        log_btns = [b for b in webapp_btns if "?buy=" in b["web_app"]["url"]]
+        self.assertEqual(len(log_btns), 4)
+        for lb in log_btns:
+            self.assertIn("&price=", lb["web_app"]["url"])
+
+        # External Binance universal links keep "url"
+        binance_btns = [b for b in all_btns if "url" in b and "app.binance.com/vi/trade/" in b["url"]]
         self.assertGreaterEqual(len(binance_btns), 2)
         for btn in binance_btns:
             self.assertTrue(btn["text"].startswith("🟢 "))
@@ -560,6 +606,115 @@ class ChartsSendingTests(unittest.TestCase):
         self.assertEqual(btc["light"], "green")
         self.assertEqual(btc["zoneEval"], prices["BTC"]["zoneEval"])
         self.assertEqual(btc["buyZones"], cfg["assets"][0]["buyZones"])
+
+
+class MenuButtonTests(unittest.TestCase):
+    def test_set_menu_button_without_chat_id(self):
+        from unittest import mock
+
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = b'{"ok": true, "result": true}'
+        with mock.patch.object(report.urllib.request, "urlopen", return_value=resp) as uo:
+            res = report.set_telegram_menu_button("SECRET_TOK", "https://example.com/app/")
+
+        self.assertTrue(res["ok"])
+        req = uo.call_args[0][0]
+        self.assertEqual(req.full_url, "https://api.telegram.org/botSECRET_TOK/setChatMenuButton")
+        self.assertEqual(req.get_method(), "POST")
+        payload = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(
+            payload,
+            {
+                "menu_button": {
+                    "type": "web_app",
+                    "text": "📊 Mở App",
+                    "web_app": {"url": "https://example.com/app/"},
+                }
+            },
+        )
+        self.assertNotIn("chat_id", payload)
+
+    def test_set_menu_button_with_chat_id_and_custom_text(self):
+        from unittest import mock
+
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = b'{"ok": true, "result": true}'
+        with mock.patch.object(report.urllib.request, "urlopen", return_value=resp) as uo:
+            report.set_telegram_menu_button(
+                "SECRET_TOK", "https://example.com/app/", chat_id="123456", text="Mở Tracker"
+            )
+
+        req = uo.call_args[0][0]
+        payload = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(payload["chat_id"], "123456")
+        self.assertEqual(payload["menu_button"]["text"], "Mở Tracker")
+        self.assertEqual(payload["menu_button"]["type"], "web_app")
+
+    def test_set_menu_button_errors_do_not_leak_token(self):
+        import io
+        from unittest import mock
+
+        err = report.urllib.error.HTTPError(
+            "https://api.telegram.org/botSUPER_SECRET/setChatMenuButton",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"ok": false, "description": "Bad Request: invalid URL"}'),
+        )
+        with mock.patch.object(report.urllib.request, "urlopen", side_effect=err):
+            with self.assertRaises(RuntimeError) as ctx:
+                report.set_telegram_menu_button("SUPER_SECRET", "http://bad-url")
+        self.assertNotIn("SUPER_SECRET", str(ctx.exception))
+        self.assertIn("400", str(ctx.exception))
+
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = b'{"ok": false, "description": "denied"}'
+        with mock.patch.object(report.urllib.request, "urlopen", return_value=resp):
+            with self.assertRaises(RuntimeError) as ctx2:
+                report.set_telegram_menu_button("SUPER_SECRET", "https://example.com/")
+        self.assertNotIn("SUPER_SECRET", str(ctx2.exception))
+
+    def test_main_menu_button_failure_is_non_fatal(self):
+        import io
+        from unittest import mock
+
+        cfg = report.load_config()
+        fake_prices = {a["symbol"]: {"price": float(a["refPriceUsd"]), "zoneEval": report.evaluate_buy_wait_zones(float(a["refPriceUsd"]), a["buyZones"])} for a in cfg["assets"]}
+        fake_macro = {"btcDominance": 54.0, "totalMcapUsd": 1.8e12, "fngValue": 20, "fngClass": "Fear"}
+        stderr_buf = io.StringIO()
+        env = {"TELEGRAM_BOT_TOKEN": "TOK_VAL", "TELEGRAM_CHAT_ID": "999"}
+        with (
+            mock.patch.dict(report.os.environ, env, clear=False),
+            mock.patch.object(sys, "argv", ["report.py", "--type", "daily"]),
+            mock.patch.object(report, "fetch_market_data", return_value=(fake_prices, fake_macro)),
+            mock.patch.object(report, "set_telegram_menu_button", side_effect=RuntimeError("boom TOK_VAL")),
+            mock.patch.object(report, "send_telegram_message") as send_msg,
+            mock.patch.object(sys, "stderr", stderr_buf),
+        ):
+            rc = report.main()
+
+        self.assertEqual(rc, 0)
+        send_msg.assert_called_once()
+        warn_out = stderr_buf.getvalue()
+        self.assertIn("[WARN]", warn_out)
+        self.assertNotIn("TOK_VAL", warn_out)
+
+    def test_main_set_menu_button_dry_run_skips_network(self):
+        import io
+        from unittest import mock
+
+        stdout_buf = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["report.py", "--set-menu-button", "--dry-run"]),
+            mock.patch.object(report.urllib.request, "urlopen") as uo,
+            mock.patch.object(sys, "stdout", stdout_buf),
+        ):
+            rc = report.main()
+
+        self.assertEqual(rc, 0)
+        uo.assert_not_called()
+        self.assertIn('"type": "web_app"', stdout_buf.getvalue())
+        self.assertIn("Mở App", stdout_buf.getvalue())
 
 
 if __name__ == "__main__":
