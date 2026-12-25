@@ -160,6 +160,8 @@ button, .btn-link {
 button:hover, .btn-link:hover { opacity: 0.88; }
 button.primary { background: var(--brand); color: var(--brand-text); border-color: var(--brand); }
 button.danger-btn { border-color: var(--danger); color: var(--danger); background: transparent; }
+.binance-btn { background: #f0b90b; color: #181a20; border-color: #d9a406; font-weight: 600; }
+.binance-btn:hover { opacity: 0.92; }
 
 .segmented {
   display: inline-flex;

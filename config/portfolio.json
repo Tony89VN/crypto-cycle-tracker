@@ -8,6 +8,9 @@
     "nextHalvingTarget": "2028-04",
     "timeFallbackDate": "2027-09-30",
     "googleSheetsUrl": "https://docs.google.com/spreadsheets/d/1rPyt0pkEVNh5EIrXeDLsKd6QeoAEuYZBMy6sC3F7P6c/edit",
+    "webAppUrl": "https://tony89vn.github.io/crypto-cycle-tracker/",
+    "exchangeName": "Binance",
+    "exchangeSpotUrlTemplate": "https://www.binance.com/vi/trade/{SYMBOL}_USDT?type=spot",
     "timezone": "Asia/Ho_Chi_Minh"
   },
   "tranches": [

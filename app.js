@@ -250,8 +250,14 @@
     }
   }
 
+  function getExchangeUrl(symbol) {
+    const tmpl = baseConfig?.meta?.exchangeSpotUrlTemplate || 'https://www.binance.com/vi/trade/{SYMBOL}_USDT?type=spot';
+    return tmpl.replace('{SYMBOL}', encodeURIComponent(symbol.toUpperCase()));
+  }
+
   function renderTechTable() {
     const filter = state.techFilter || 'all';
+    const exName = baseConfig?.meta?.exchangeName || 'Binance';
     const rows = baseConfig.assets.filter((a) => {
       const m = getAssetMarket(a);
       if (filter === 'buy') return m.zoneEval.status !== 'wait';
@@ -317,7 +323,10 @@
             </div>
           </td>
           <td data-label="Hành động" class="center">
-            <button type="button" class="primary" data-qb-open="${a.symbol}">🛒 Mua</button>
+            <div style="display:flex;flex-direction:column;gap:4px;min-width:108px;">
+              <a class="btn-link binance-btn" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="justify-content:center;padding:5px 8px;">🟡 ${exName}</a>
+              <button type="button" class="primary" data-qb-open="${a.symbol}" style="justify-content:center;padding:5px 8px;">📝 Ghi lệnh</button>
+            </div>
           </td>
         </tr>`;
     }).join('');
@@ -368,6 +377,7 @@
         <strong class="mono">${t.pct}%</strong>
       </div>`).join('');
 
+    const exName = baseConfig?.meta?.exchangeName || 'Binance';
     $('portfolio-tbody').innerHTML = baseConfig.assets.map((a) => {
       const w = getWeight(a);
       const m = getAssetMarket(a);
@@ -385,7 +395,12 @@
           <td data-label="Ngân sách" class="num mono">${fmtTrieu(budgetVnd)}</td>
           <td data-label="Đã mua / Vốn TB" class="num mono">${h.qty > 0 ? `${h.qty.toLocaleString('en-US', { maximumFractionDigits: 4 })}<div class="muted">${fmtUsd(h.avgEntryUsd)}</div>` : '<span class="muted">0</span>'}</td>
           <td data-label="PnL" class="num mono ${pnlPct === null ? 'muted' : (pnlPct >= 0 ? 'text-success' : 'text-danger')}">${pnlPct === null ? '--' : fmtPct(pnlPct)}</td>
-          <td data-label="Mua" class="center"><button type="button" data-qb-open="${a.symbol}">+ Mua</button></td>
+          <td data-label="Mua" class="center">
+            <div class="btn-row" style="justify-content:center;gap:4px;">
+              <a class="btn-link binance-btn" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="padding:4px 7px;" title="Mở ${a.symbol}/USDT trên ${exName}">🟡</a>
+              <button type="button" data-qb-open="${a.symbol}" style="padding:4px 7px;">+ Ghi</button>
+            </div>
+          </td>
         </tr>`;
     }).join('');
 
@@ -592,6 +607,13 @@
     const banner = $('qb-zone-banner');
     banner.className = `alert-box ${z.cls === 'err' ? 'err' : (z.cls === 'warn' || z.cls === '' ? 'warn' : '')}`;
     banner.innerHTML = `<strong>${z.badge}</strong> — Mua: <code>${z.buyText}</code> | ${z.waitText} <br/><span class="muted">${m.trend?.label || ''}</span>`;
+
+    const exName = baseConfig?.meta?.exchangeName || 'Binance';
+    const bLink = $('qb-binance-link');
+    if (bLink) {
+      bLink.href = getExchangeUrl(sym);
+      bLink.textContent = `🟡 Mở cặp ${sym}/USDT trên ${exName} Spot để đặt lệnh`;
+    }
 
     const cur = $('qb-currency').value;
     const amt = Math.max(0, Number($('qb-amount').value) || 0);

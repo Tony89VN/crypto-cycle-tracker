@@ -651,24 +651,33 @@ def build_report(
     return "\n".join(lines)
 
 
+def get_exchange_spot_url(cfg: dict[str, Any], symbol: str) -> str:
+    tmpl = cfg["meta"].get(
+        "exchangeSpotUrlTemplate",
+        "https://www.binance.com/vi/trade/{SYMBOL}_USDT?type=spot",
+    )
+    return tmpl.replace("{SYMBOL}", urllib.parse.quote(symbol.upper()))
+
+
 def build_telegram_keyboard(cfg: dict[str, Any], prices: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Build Telegram inline keyboard with 1-click Quick-Buy deep links into the Web App."""
+    """Build Telegram inline keyboard with direct Binance Spot + Quick-Buy Web App buttons."""
     web_url = cfg["meta"].get("webAppUrl", DEFAULT_WEB_APP_URL).rstrip("/") + "/"
     sheets_url = cfg["meta"].get("googleSheetsUrl", "")
+    ex_name = cfg["meta"].get("exchangeName", "Binance")
     port = compute_portfolio_status(cfg, prices)
 
-    rows: list[list[dict[str, str]]] = [
-        [{"text": "🛒 Mở Web App nhập lệnh mua nhanh", "url": f"{web_url}?action=buy"}]
-    ]
+    rows: list[list[dict[str, str]]] = []
 
-    # Add quick-buy buttons for up to 4 coins currently in Buy Zone
-    quick_btns: list[dict[str, str]] = []
+    # Paired buttons for up to 4 coins currently in Buy Zone: [Binance Spot] + [Log trade in Web App]
     for sym, pr, _ in port["buyZoneSyms"][:4]:
+        ex_url = get_exchange_spot_url(cfg, sym)
         q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
-        quick_btns.append({"text": f"🛒 Mua {sym} ({fmt_usd(pr)})", "url": q_url})
-    for i in range(0, len(quick_btns), 2):
-        rows.append(quick_btns[i : i + 2])
+        rows.append([
+            {"text": f"🟡 Mua {sym} ({ex_name})", "url": ex_url},
+            {"text": f"📝 Ghi lệnh {sym}", "url": q_url},
+        ])
 
+    rows.append([{"text": "🛒 Mở Web App (11 mã & Mua nhanh)", "url": f"{web_url}?action=buy"}])
     if sheets_url:
         rows.append([{"text": "📊 Mở Google Sheets theo dõi danh mục", "url": sheets_url}])
 
