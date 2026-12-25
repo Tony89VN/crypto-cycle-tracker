@@ -662,28 +662,56 @@
         </div>
       </div>
 
-      <div id="qb-zone-banner" class="alert-box"></div>
+      <!-- Highlighted Entry Box: immediately visible right after selecting a coin -->
+      <div id="qb-entry-box" class="qb-entry-box">
+        <div id="qb-entry-heading" class="qb-entry-title">💵 Nhập số tiền &amp; giá mua <strong>SOL</strong></div>
 
-      <a id="qb-binance-link" class="btn-link binance-btn signal-green" href="https://app.binance.com/vi/trade/SOL_USDT?type=spot" target="_blank" rel="noopener noreferrer" style="justify-content:center;">
-        🟢 Mở app Binance cặp SOL/USDT (Spot)
-      </a>
-
-      <div class="form-grid qb-row-amount">
-        <div class="field">
-          <label for="qb-currency">Đơn vị tiền</label>
-          <div class="segmented qb-cur-toggle" role="group" aria-label="Chọn nhanh đơn vị tiền">
-            <button type="button" data-qb-cur="VND" aria-pressed="true">VND</button>
-            <button type="button" data-qb-cur="USD" aria-pressed="false">USD</button>
+        <div class="form-grid qb-row-amount">
+          <div class="field">
+            <label for="qb-currency">Đơn vị tiền</label>
+            <div class="segmented qb-cur-toggle" role="group" aria-label="Chọn nhanh đơn vị tiền">
+              <button type="button" data-qb-cur="VND" aria-pressed="true">VND</button>
+              <button type="button" data-qb-cur="USD" aria-pressed="false">USD</button>
+            </div>
+            <select id="qb-currency" class="visually-hidden" tabindex="-1" aria-hidden="true">
+              <option value="VND">VND</option>
+              <option value="USD">USD</option>
+            </select>
           </div>
-          <select id="qb-currency" class="visually-hidden" tabindex="-1" aria-hidden="true">
-            <option value="VND">VND</option>
-            <option value="USD">USD</option>
-          </select>
+          <div class="field">
+            <label for="qb-amount" id="qb-amount-label">Số tiền (VND)</label>
+            <input id="qb-amount" type="number" step="any" min="0.01" required placeholder="VD: 10000000" class="mono" autofocus />
+          </div>
         </div>
+
         <div class="field">
-          <label for="qb-amount">Số tiền đã / muốn mua</label>
-          <input id="qb-amount" type="number" step="any" min="0.01" required placeholder="VD: 10000000" class="mono" autofocus />
+          <label for="qb-price">Giá mua (USD — tự điền giá hiện tại, sửa được)</label>
+          <input id="qb-price" type="number" step="any" min="0.00001" required class="mono" />
         </div>
+
+        <div class="calc-summary">
+          <div>
+            <div class="muted">Số lượng coin nhận được</div>
+            <div id="qb-calc-qty" class="mono" style="font-weight:700;font-size:0.95rem;">0</div>
+          </div>
+          <div>
+            <div class="muted">Quy đổi tiền mặt</div>
+            <div id="qb-calc-conv" class="mono" style="font-weight:700;font-size:0.95rem;">$0</div>
+          </div>
+          <div>
+            <div class="muted">Giá vốn TB mới sau lệnh</div>
+            <div id="qb-calc-new-avg" class="mono" style="font-weight:600;">--</div>
+          </div>
+          <div>
+            <div class="muted">Tiến độ ngân sách mã này</div>
+            <div id="qb-calc-budget-pct" class="mono" style="font-weight:600;">0%</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-row qb-actions-row">
+        <button type="button" id="qb-cancel-btn">Hủy</button>
+        <button type="submit" class="primary">✓ Lưu lệnh mua vào danh mục</button>
       </div>
 
       <div class="qb-presets-grid" id="qb-quick-amounts" role="group" aria-label="Chọn nhanh mức vốn theo 5 đợt hoặc mệnh giá">
@@ -697,35 +725,6 @@
         <button type="button" data-qb-preset="20m" id="qb-cash-3">20tr</button>
       </div>
 
-      <div class="field">
-        <label for="qb-price">Giá coin lúc mua (USD — tự điền giá trực tiếp, có thể sửa)</label>
-        <input id="qb-price" type="number" step="any" min="0.00001" required class="mono" />
-      </div>
-
-      <div class="field">
-        <label for="qb-note">Ghi chú (Đợt giải ngân / Ví lưu ký)</label>
-        <input id="qb-note" type="text" placeholder="VD: Đợt 1 - Chuyển ví lạnh" />
-      </div>
-
-      <div class="calc-summary">
-        <div>
-          <div class="muted">Số lượng coin nhận được</div>
-          <div id="qb-calc-qty" class="mono" style="font-weight:700;font-size:0.95rem;">0</div>
-        </div>
-        <div>
-          <div class="muted">Quy đổi tiền mặt</div>
-          <div id="qb-calc-conv" class="mono" style="font-weight:700;font-size:0.95rem;">$0</div>
-        </div>
-        <div>
-          <div class="muted">Giá vốn TB mới sau lệnh</div>
-          <div id="qb-calc-new-avg" class="mono" style="font-weight:600;">--</div>
-        </div>
-        <div>
-          <div class="muted">Tiến độ ngân sách mã này</div>
-          <div id="qb-calc-budget-pct" class="mono" style="font-weight:600;">0%</div>
-        </div>
-      </div>
-
       <div class="qb-copy-wrap">
         <div class="qb-copy-row">
           <button type="button" id="qb-copy-usdt" class="qb-copy-btn">📋 Copy USDT</button>
@@ -734,9 +733,15 @@
         <span id="qb-copy-status" class="qb-copy-status" role="status" aria-live="polite"></span>
       </div>
 
-      <div class="btn-row qb-actions-row">
-        <button type="button" id="qb-cancel-btn">Hủy</button>
-        <button type="submit" class="primary">✓ Lưu lệnh mua vào danh mục</button>
+      <div id="qb-zone-banner" class="alert-box"></div>
+
+      <a id="qb-binance-link" class="btn-link binance-btn signal-green" href="https://app.binance.com/vi/trade/SOL_USDT?type=spot" target="_blank" rel="noopener noreferrer" style="justify-content:center;">
+        🟢 Mở app Binance cặp SOL/USDT (Spot)
+      </a>
+
+      <div class="field">
+        <label for="qb-note">Ghi chú (Đợt giải ngân / Ví lưu ký)</label>
+        <input id="qb-note" type="text" placeholder="VD: Đợt 1 - Chuyển ví lạnh" />
       </div>
     </form>
   </dialog>

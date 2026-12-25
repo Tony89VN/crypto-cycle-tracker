@@ -424,7 +424,10 @@ class TestCryptoReportEngine(unittest.TestCase):
         snap = json.loads((root / "data" / "market_snapshot.json").read_text(encoding="utf-8"))
 
         # Daily: action queue BEFORE expandable technical details, Pha 1, bars, HYPE/ZEC warnings, live x
-        daily = report.build_report("daily", self.cfg, snap["assets"], snap["macro"], self.now)
+        daily_assets = copy.deepcopy(snap["assets"])
+        daily_assets["HYPE"]["price"] = 72.0
+        daily_assets["HYPE"]["zoneEval"] = report.evaluate_buy_wait_zones(72.0, next(a["buyZones"] for a in self.cfg["assets"] if a["symbol"] == "HYPE"))
+        daily = report.build_report("daily", self.cfg, daily_assets, snap["macro"], self.now)
         idx_buy = daily.find("ƯU TIÊN MUA NGAY")
         idx_red = daily.find("ĐỨNG NGOÀI")
         idx_tech = daily.find("<blockquote expandable>")

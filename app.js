@@ -653,7 +653,7 @@
         <tr data-tech-row="${a.symbol}">
           <th>
             <div style="display:flex;align-items:center;gap:6px;">
-              <span>${a.symbol}</span>
+              <button type="button" class="coin-pick-btn" data-coin-buy="${a.symbol}" title="Bấm để nhập số $ &amp; giá mua ${a.symbol}">${a.symbol}</button>
               <span class="badge">${a.tier}</span>
             </div>
             <div class="mono" style="margin-top:2px;">${fmtUsd(m.price)} <span class="${m.change24h >= 0 ? 'text-success' : 'text-danger'}">${m.change24h >= 0 ? '▲' : '▼'}${fmtPct(m.change24h)}</span></div>
@@ -691,12 +691,18 @@
           <td data-label="Hành động" class="center">
             <div style="display:flex;flex-direction:column;gap:4px;min-width:118px;">
               <a class="btn-link binance-btn ${z.cls}" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="justify-content:center;padding:5px 8px;" title="Mở ${a.symbol}/USDT trên ${exName}">${z.light === 'green' ? '🟢' : (z.light === 'red' ? '🔴' : '🟡')} ${a.symbol}</a>
-              <button type="button" class="primary" data-qb-open="${a.symbol}" style="justify-content:center;padding:5px 8px;">📝 Ghi lệnh</button>
+              <button type="button" class="primary" data-qb-open="${a.symbol}" style="justify-content:center;padding:5px 8px;">💵 Nhập $</button>
             </div>
           </td>
         </tr>`;
     }).join('');
 
+    $('tech-tbody').querySelectorAll('button[data-coin-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tgHapticImpact('light');
+        openQuickBuy(btn.getAttribute('data-coin-buy'), undefined, { currency: 'USD' });
+      });
+    });
     $('tech-tbody').querySelectorAll('button[data-qb-open]').forEach((btn) => {
       btn.addEventListener('click', () => openQuickBuy(btn.getAttribute('data-qb-open')));
     });
@@ -756,7 +762,7 @@
       const pnlPct = h.qty > 0 && h.avgEntryUsd > 0 ? ((m.price - h.avgEntryUsd) / h.avgEntryUsd) * 100 : null;
       return `
         <tr class="${w === 0 ? 'row-muted' : ''}">
-          <th><div>${a.symbol}</div><div class="muted" style="font-weight:400;font-size:0.74rem;">${a.name}</div></th>
+          <th><button type="button" class="coin-pick-btn" data-coin-buy="${a.symbol}" title="Bấm để nhập số $ &amp; giá mua ${a.symbol}">${a.symbol}</button><div class="muted" style="font-weight:400;font-size:0.74rem;">${a.name}</div></th>
           <td data-label="Tầng"><span class="badge">${a.tier}</span></td>
           <td data-label="Giá" class="num mono">${fmtUsd(m.price)}</td>
           <td data-label="% Mục tiêu" class="center">
@@ -768,12 +774,18 @@
           <td data-label="Mua" class="center">
             <div class="btn-row" style="justify-content:center;gap:4px;">
               <a class="btn-link binance-btn ${z.cls}" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="padding:4px 7px;" title="Mở ${a.symbol}/USDT trên ${exName}">${z.light === 'green' ? '🟢' : (z.light === 'red' ? '🔴' : '🟡')}</a>
-              <button type="button" data-qb-open="${a.symbol}" style="padding:4px 7px;">+ Ghi</button>
+              <button type="button" data-qb-open="${a.symbol}" style="padding:4px 7px;">💵 $</button>
             </div>
           </td>
         </tr>`;
     }).join('');
 
+    $('portfolio-tbody').querySelectorAll('button[data-coin-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tgHapticImpact('light');
+        openQuickBuy(btn.getAttribute('data-coin-buy'), undefined, { currency: 'USD' });
+      });
+    });
     $('portfolio-tbody').querySelectorAll('input[data-weight-sym]').forEach((inp) => {
       inp.addEventListener('change', (e) => {
         state.weights[e.target.getAttribute('data-weight-sym')] = Math.max(0, Math.min(100, Number(e.target.value) || 0));
@@ -1604,12 +1616,29 @@
     qbCopyTimer = setTimeout(clearQbCopyFeedback, 2200);
   }
 
+  function flashQbEntryBox() {
+    const box = $('qb-entry-box');
+    if (!box) return;
+    box.classList.remove('is-flash');
+    void box.offsetWidth;
+    box.classList.add('is-flash');
+  }
+
   function syncQbCurrencyUI() {
     const curEl = $('qb-currency');
     const cur = curEl ? curEl.value : 'VND';
+    const sym = $('qb-symbol')?.value || 'SOL';
     document.querySelectorAll('button[data-qb-cur]').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(btn.getAttribute('data-qb-cur') === cur));
     });
+    const lblEl = $('qb-amount-label');
+    if (lblEl) lblEl.textContent = cur === 'USD' ? 'Số $ muốn / đã mua (USD)' : 'Số tiền (VND)';
+    const headingEl = $('qb-entry-heading');
+    if (headingEl) {
+      headingEl.innerHTML = cur === 'USD'
+        ? `💵 Nhập số $ &amp; giá mua <strong>${escapeHtml(sym)}</strong>`
+        : `💵 Nhập số tiền &amp; giá mua <strong>${escapeHtml(sym)}</strong>`;
+    }
     const amtEl = $('qb-amount');
     if (amtEl) amtEl.placeholder = cur === 'USD' ? 'VD: 100' : 'VD: 10000000';
     const c1 = $('qb-cash-1');
@@ -2969,14 +2998,17 @@
     // Quick-buy dialog listeners
     $('fab-quickbuy')?.addEventListener('click', () => {
       tgHapticImpact('light');
-      openQuickBuy(state.cycleSelectedCoin || 'SOL');
+      openQuickBuy(state.cycleSelectedCoin || 'SOL', undefined, { currency: 'USD' });
     });
     $('qb-close-btn').addEventListener('click', () => $('quick-buy-dialog').close());
     $('qb-cancel-btn').addEventListener('click', () => $('quick-buy-dialog').close());
     $('qb-symbol').addEventListener('change', () => {
       const a = baseConfig.assets.find((x) => x.symbol === $('qb-symbol').value);
       if (a) $('qb-price').value = Number(getAssetMarket(a).price.toPrecision(6));
+      syncQbCurrencyUI();
       updateQuickBuyCalc();
+      flashQbEntryBox();
+      try { $('qb-amount').focus(); } catch (_) {}
     });
     document.querySelectorAll('button[data-qb-cur]').forEach((btn) => {
       btn.addEventListener('click', () => {

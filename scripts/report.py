@@ -1573,7 +1573,7 @@ def build_telegram_keyboard(
     rows: list[list[dict[str, Any]]] = []
     for sym, pr, _ in sorted_buys[:4]:
         ex_url = get_exchange_spot_url(cfg, sym)
-        q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
+        q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}&cur=USD"
         rows.append([
             {"text": f"🟢 {sym}", "url": ex_url},
             {"text": f"💵 Nhập {sym}", "web_app": {"url": q_url}},
@@ -1587,7 +1587,7 @@ def build_telegram_keyboard(
     ])
     rows.append([
         {"text": "🎯 5 Đợt VA", "web_app": {"url": f"{web_url}?tab=va"}},
-        {"text": "💵 Nhập tiền", "web_app": {"url": f"{web_url}?action=buy"}},
+        {"text": "💵 Nhập tiền", "web_app": {"url": f"{web_url}?action=buy&cur=USD"}},
         {"text": "📈 Chốt lời", "web_app": {"url": f"{web_url}?tab=sim"}},
     ])
     if sheets_url:

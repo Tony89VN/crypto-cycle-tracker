@@ -727,6 +727,43 @@ dialog::backdrop {
 }
 .fab-buy:hover { opacity: 0.94; }
 body:has(dialog[open]) .fab-buy { display: none; }
+.qb-entry-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in oklab, var(--success) 55%, var(--border));
+  background: color-mix(in oklab, var(--success) 6%, var(--surface-alt));
+}
+.qb-entry-box.is-flash {
+  animation: qbEntryFlash 0.55s ease;
+}
+@keyframes qbEntryFlash {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--success) 55%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--success) 28%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.qb-entry-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--success);
+}
+.coin-pick-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+  font-size: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted color-mix(in oklab, var(--brand) 60%, transparent);
+  text-underline-offset: 3px;
+}
+.coin-pick-btn:hover {
+  color: var(--brand);
+  opacity: 1;
+}
 .qb-row-amount {
   grid-template-columns: 118px minmax(0, 1fr);
   align-items: end;
