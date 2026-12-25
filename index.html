@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
-  <title>Crypto Cycle Tracker 2027 – 2029 | BTC/ETH + 9 Altcoins</title>
+  <title>Crypto Cycle Tracker 2027 – 2029 | EMA • Vol • OB • OI &amp; Quick-Buy</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -15,28 +15,29 @@
         <div>
           <div class="btn-row">
             <h1>Crypto Cycle Tracker 2027 – 2029</h1>
-            <span id="price-status-badge" class="badge">Đang tải giá trực tiếp...</span>
+            <span id="price-status-badge" class="badge">Đang tải dữ liệu...</span>
             <span id="fng-badge" class="badge">Fear &amp; Greed: --</span>
           </div>
           <p class="muted" style="margin:6px 0 0;">
-            Chiến lược Mua &amp; Nắm giữ (Value Averaging) — Trọng tâm: <strong>SOL, LINK, HYPE, XRP, SUI, NEAR, HBAR, RAY, ZEC</strong> (+ Core BTC/ETH)
+            Phân tích <strong>EMA • Volume • Order Book • OI • Xu hướng • Vùng mua / Vùng chờ</strong> cho <strong>BTC, ETH + 9 Altcoins</strong>
           </p>
         </div>
 
         <div class="btn-row">
+          <button type="button" id="btn-open-quickbuy" class="primary">🛒 Nhập lệnh mua nhanh</button>
           <div class="segmented" role="group" aria-label="Chế độ cấu trúc danh mục">
             <button type="button" id="btn-mode-4060" aria-pressed="true">40/60 Chuẩn</button>
             <button type="button" id="btn-mode-9alt" aria-pressed="false">Chỉ 9 Altcoin</button>
           </div>
-          <button type="button" id="btn-refresh-prices" class="primary">↻ Cập nhật giá</button>
-          <button type="button" id="btn-theme-toggle" title="Đổi giao diện Sáng / Tối">◐ Giao diện</button>
+          <button type="button" id="btn-refresh-prices">↻ Cập nhật</button>
+          <button type="button" id="btn-theme-toggle" title="Đổi giao diện Sáng / Tối">◐</button>
         </div>
       </div>
 
       <!-- Global Capital & FX Controls (Stored privately in browser localStorage) -->
       <div class="controls-grid">
         <div class="field">
-          <label for="capital-input">Tổng vốn cố định (VND — chỉ lưu riêng trên máy bạn)</label>
+          <label for="capital-input">Tổng vốn cố định (VND — lưu riêng trên trình duyệt bạn)</label>
           <input id="capital-input" type="number" min="10000000" max="50000000000" step="10000000" value="500000000" class="mono" />
           <div class="btn-row" style="margin-top:6px;">
             <button type="button" data-cap="100000000">100tr</button>
@@ -54,27 +55,75 @@
         </div>
 
         <div class="kpi-box" style="margin:0;background:var(--surface-alt);">
-          <div class="muted">Tình trạng giải ngân thực tế (từ Nhật ký máy bạn)</div>
+          <div class="muted">Đã giải ngân thực tế (từ Nhật ký máy bạn)</div>
           <div id="header-real-summary" class="kpi-val mono">0 tr / 500 tr VND</div>
           <div id="header-pnl-summary" class="muted">Chưa có lệnh mua — 100% tiền mặt dự phòng</div>
         </div>
       </div>
     </header>
 
-    <!-- Accessible Tablist -->
-    <div class="tablist" role="tablist" aria-label="Chức năng quản lý danh mục">
-      <button type="button" role="tab" id="tab-portfolio" aria-selected="true">1. Danh mục &amp; Giá trực tiếp</button>
-      <button type="button" role="tab" id="tab-va" aria-selected="false">2. Giải ngân Vùng giá 2027</button>
-      <button type="button" role="tab" id="tab-ledger" aria-selected="false">3. Nhật ký Mua / Bán</button>
-      <button type="button" role="tab" id="tab-sim" aria-selected="false">4. Stress-Test &amp; Chốt lời</button>
-      <button type="button" role="tab" id="tab-telegram" aria-selected="false">5. Telegram &amp; GitHub Sync</button>
+    <!-- Toast notification after quick buy -->
+    <div id="buy-toast" class="toast-bar" hidden>
+      <span id="buy-toast-msg"></span>
+      <div class="btn-row">
+        <button type="button" id="btn-toast-copy-sheet">📋 Copy dòng dán Google Sheets</button>
+        <button type="button" id="btn-toast-close">✕</button>
+      </div>
     </div>
 
-    <!-- TAB 1: PORTFOLIO & LIVE PRICES -->
-    <section role="tabpanel" id="panel-portfolio" aria-labelledby="tab-portfolio" tabindex="0">
+    <!-- Accessible Tablist -->
+    <div class="tablist" role="tablist" aria-label="Chức năng phân tích và quản lý danh mục">
+      <button type="button" role="tab" id="tab-tech" aria-selected="true">1. Kỹ thuật (EMA • Vol • OB • OI) &amp; Mua nhanh</button>
+      <button type="button" role="tab" id="tab-portfolio" aria-selected="false">2. Phân bổ 11 Mã &amp; Rủi ro</button>
+      <button type="button" role="tab" id="tab-va" aria-selected="false">3. Giải ngân Vùng giá 2027</button>
+      <button type="button" role="tab" id="tab-ledger" aria-selected="false">4. Nhật ký Mua / Bán</button>
+      <button type="button" role="tab" id="tab-sim" aria-selected="false">5. Stress-Test &amp; Chốt lời</button>
+      <button type="button" role="tab" id="tab-telegram" aria-selected="false">6. Telegram &amp; GitHub Sync</button>
+    </div>
+
+    <!-- TAB 1: TECHNICAL SIGNALS (EMA, VOL, OB, OI, TREND, BUY/WAIT ZONES, QUICK BUY) -->
+    <section role="tabpanel" id="panel-tech" aria-labelledby="tab-tech" tabindex="0">
+      <div class="panel-inner">
+        <div class="card" style="min-width:0;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <div>
+              <h2 id="tech-table-title" style="margin:0;">Bảng Phân Tích Kỹ Thuật &amp; Vùng Mua / Vùng Chờ (Khung Ngày 1D)</h2>
+              <div id="tech-updated-note" class="muted">Nguồn dữ liệu: OKX (EMA20/50/200, RSI14, Vol vs TB20, Order Book, OI) + Hyperliquid Live</div>
+            </div>
+            <div class="btn-row">
+              <select id="tech-filter" style="width:auto;" aria-label="Lọc trạng thái vùng mua">
+                <option value="all">Hiển thị cả 11 mã</option>
+                <option value="buy">Chỉ mã đang ở Vùng mua</option>
+                <option value="wait">Chỉ mã đang ở Vùng chờ</option>
+                <option value="alts">Chỉ 9 đồng Altcoin</option>
+              </select>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="tech-table-title" class="table-wrapper">
+            <table class="stack-mobile">
+              <thead>
+                <tr>
+                  <th>Mã / Giá</th>
+                  <th>EMA20 / 50 / 200 &amp; RSI</th>
+                  <th>Volume &amp; OI / Funding</th>
+                  <th>Order Book (OB)</th>
+                  <th>Xu hướng (1D)</th>
+                  <th>Vùng Mua / Vùng Chờ</th>
+                  <th class="center">Hành động</th>
+                </tr>
+              </thead>
+              <tbody id="tech-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PORTFOLIO & ALLOCATION -->
+    <section role="tabpanel" id="panel-portfolio" aria-labelledby="tab-portfolio" hidden>
       <div class="panel-inner">
         <div id="risk-alerts" class="alert-list"></div>
-
         <div class="two-col">
           <div class="card" style="display:flex;flex-direction:column;align-items:center;gap:12px;">
             <div style="width:100%;display:flex;justify-content:space-between;align-items:center;">
@@ -88,7 +137,7 @@
 
           <div class="card" style="min-width:0;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-              <h2 id="portfolio-table-title" style="margin:0;">Bảng theo dõi 11 tài sản &amp; Tín hiệu vùng mua</h2>
+              <h2 id="portfolio-table-title" style="margin:0;">Tỷ trọng &amp; Trạng thái Nắm giữ 11 Tài sản</h2>
               <span class="muted">Sửa trực tiếp cột % để tinh chỉnh danh mục</span>
             </div>
             <div tabindex="0" role="region" aria-labelledby="portfolio-table-title" class="table-wrapper">
@@ -97,12 +146,12 @@
                   <tr>
                     <th>Mã</th>
                     <th>Tầng</th>
-                    <th class="num">Giá trực tiếp</th>
-                    <th class="num">24h</th>
+                    <th class="num">Giá</th>
                     <th class="center">% Mục tiêu</th>
                     <th class="num">Ngân sách (VND)</th>
-                    <th class="num">Đang giữ / PnL</th>
-                    <th>Tín hiệu vùng giá</th>
+                    <th class="num">Đã mua / Giá vốn</th>
+                    <th class="num">PnL</th>
+                    <th class="center">Mua</th>
                   </tr>
                 </thead>
                 <tbody id="portfolio-tbody"></tbody>
@@ -113,7 +162,7 @@
       </div>
     </section>
 
-    <!-- TAB 2: VALUE AVERAGING 2027 -->
+    <!-- TAB 3: VALUE AVERAGING 2027 -->
     <section role="tabpanel" id="panel-va" aria-labelledby="tab-va" hidden>
       <div class="panel-inner">
         <div class="kpi-grid">
@@ -122,7 +171,7 @@
             <div id="va-live-zone" class="kpi-val" style="font-size:0.95rem;">--</div>
           </div>
           <div class="kpi-box">
-            <div class="muted">Vốn giải ngân (các đợt bật mô phỏng)</div>
+            <div class="muted">Vốn giải ngân (các đợt bật)</div>
             <div id="va-disbursed-vnd" class="kpi-val mono">0 tr VND</div>
           </div>
           <div class="kpi-box">
@@ -130,19 +179,19 @@
             <div id="va-dry-vnd" class="kpi-val mono text-success">0 tr VND</div>
           </div>
           <div class="kpi-box">
-            <div class="muted">Giá vốn BTC trung bình dự kiến</div>
+            <div class="muted">Giá vốn BTC TB dự kiến</div>
             <div id="va-avg-btc" class="kpi-val mono">$0</div>
           </div>
         </div>
 
         <div class="card">
           <h2 id="va-table-title">Lộ trình 5 đợt Value Averaging năm 2027</h2>
-          <p class="muted" style="margin:0 0 10px;">Tick vào các đợt giả định đã khớp để kiểm tra giá vốn trung bình &amp; tiền dự phòng. Hạn Time-based Fallback: <strong>30/09/2027</strong> (chuyển sang DCA đều 6 tháng trước Halving 04/2028).</p>
+          <p class="muted" style="margin:0 0 10px;">Hạn Time-based Fallback: <strong>30/09/2027</strong> (nếu chưa khớp đợt sâu sẽ chuyển sang DCA đều 6 tháng trước Halving 04/2028).</p>
           <div tabindex="0" role="region" aria-labelledby="va-table-title" class="table-wrapper">
             <table class="stack-mobile">
               <thead>
                 <tr>
-                  <th class="center">Mô phỏng khớp</th>
+                  <th class="center">Mô phỏng</th>
                   <th>Đợt giải ngân</th>
                   <th>Vùng BTC kích hoạt</th>
                   <th class="num">Giá BTC mẫu</th>
@@ -158,12 +207,12 @@
       </div>
     </section>
 
-    <!-- TAB 3: PRIVATE TRADE LEDGER -->
+    <!-- TAB 4: PRIVATE TRADE LEDGER -->
     <section role="tabpanel" id="panel-ledger" aria-labelledby="tab-ledger" hidden>
       <div class="panel-inner">
         <div class="card">
-          <h2>Ghi lệnh Mua / Bán thực tế (lưu cục bộ trên trình duyệt của bạn)</h2>
-          <p class="muted" style="margin:0 0 12px;">Dữ liệu lệnh chỉ lưu trong <code>localStorage</code> thiết bị của bạn — hoàn toàn không đẩy lên GitHub công khai. Sau khi nhập, Tab 1 và bậc thang chốt lời sẽ tự cập nhật giá vốn trung bình.</p>
+          <h2>Nhập lệnh Mua / Bán theo Số tiền &amp; Giá khớp (tự tính số lượng coin)</h2>
+          <p class="muted" style="margin:0 0 12px;">Nhập <strong>Số tiền (VND hoặc USD)</strong> và <strong>Giá coin lúc mua</strong> — hệ thống tự quy đổi ra số lượng coin và cập nhật giá vốn trung bình trên toàn bộ ứng dụng.</p>
           <form id="trade-form" class="form-grid">
             <div class="field">
               <label for="t-date">Ngày giao dịch</label>
@@ -177,16 +226,23 @@
               <label for="t-side">Loại lệnh</label>
               <select id="t-side" required>
                 <option value="BUY">MUA (Tích lũy)</option>
-                <option value="SELL">BÁN (Chốt lời / Cơ cấu)</option>
+                <option value="SELL">BÁN (Chốt lời)</option>
               </select>
             </div>
             <div class="field">
-              <label for="t-price">Giá khớp (USD)</label>
-              <input id="t-price" type="number" step="any" min="0.00001" required placeholder="VD: 55.5" class="mono" />
+              <label for="t-currency">Đơn vị tiền</label>
+              <select id="t-currency">
+                <option value="VND">VND</option>
+                <option value="USD">USD</option>
+              </select>
             </div>
             <div class="field">
-              <label for="t-qty">Số lượng Coin</label>
-              <input id="t-qty" type="number" step="any" min="0.0000001" required placeholder="VD: 10" class="mono" />
+              <label for="t-amount">Số tiền mua / bán</label>
+              <input id="t-amount" type="number" step="any" min="1" required placeholder="VD: 10000000" class="mono" />
+            </div>
+            <div class="field">
+              <label for="t-price">Giá coin lúc mua (USD)</label>
+              <input id="t-price" type="number" step="any" min="0.00001" required placeholder="VD: 60.5" class="mono" />
             </div>
             <div class="field">
               <label for="t-note">Đợt / Ví lưu ký</label>
@@ -196,11 +252,12 @@
               <button type="submit" class="primary" style="width:100%;justify-content:center;">+ Lưu lệnh</button>
             </div>
           </form>
+          <div id="ledger-form-preview" class="muted mono" style="margin-top:8px;"></div>
         </div>
 
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 id="ledger-table-title" style="margin:0;">Lịch sử giao dịch đã lưu</h2>
+            <h2 id="ledger-table-title" style="margin:0;">Lịch sử giao dịch đã lưu (riêng tư trên máy bạn)</h2>
             <div class="btn-row">
               <button type="button" id="btn-export-csv">⬇ Xuất CSV (dán vào Google Sheets)</button>
               <button type="button" id="btn-clear-trades" class="danger-btn">Xóa hết nhật ký</button>
@@ -213,10 +270,10 @@
                   <th>Ngày</th>
                   <th>Mã</th>
                   <th>Loại</th>
-                  <th class="num">Giá (USD)</th>
-                  <th class="num">Số lượng</th>
-                  <th class="num">Thành tiền (USD)</th>
-                  <th class="num">Thành tiền (VND)</th>
+                  <th class="num">Giá khớp (USD)</th>
+                  <th class="num">Số lượng Coin</th>
+                  <th class="num">Số tiền (USD)</th>
+                  <th class="num">Số tiền (VND)</th>
                   <th>Ghi chú</th>
                   <th class="center">Xóa</th>
                 </tr>
@@ -228,7 +285,7 @@
       </div>
     </section>
 
-    <!-- TAB 4: STRESS-TEST & TAKE-PROFIT LADDER -->
+    <!-- TAB 5: STRESS-TEST & TAKE-PROFIT LADDER -->
     <section role="tabpanel" id="panel-sim" aria-labelledby="tab-sim" hidden>
       <div class="panel-inner">
         <div class="card">
@@ -275,7 +332,7 @@
               <div id="sim-mult" class="kpi-val mono">0.00x</div>
             </div>
             <div class="kpi-box" style="background:var(--surface-alt);">
-              <div class="muted">Max Drawdown nếu Bear sâu</div>
+              <div class="muted">Max Drawdown Bear sâu</div>
               <div id="sim-dd-vnd" class="kpi-val mono text-danger">0 tr VND</div>
             </div>
           </div>
@@ -308,24 +365,15 @@
       </div>
     </section>
 
-    <!-- TAB 5: TELEGRAM PREVIEW & GITHUB SYNC -->
+    <!-- TAB 6: TELEGRAM PREVIEW & GITHUB SYNC -->
     <section role="tabpanel" id="panel-telegram" aria-labelledby="tab-telegram" hidden>
       <div class="panel-inner">
         <div class="two-col">
           <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-            <h2 style="margin:0;">Cài đặt Bot Telegram (3 bước)</h2>
-            <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:0.84rem;">
-              <li>Mở Telegram, nhắn <code>@BotFather</code> → gõ <code>/newbot</code> để tạo bot và lấy <strong>Bot Token</strong>. Nhắn <code>/start</code> vào bot vừa tạo.</li>
-              <li>Nhắn <code>@userinfobot</code> để lấy <strong>Chat ID</strong> (dãy số cá nhân của bạn).</li>
-              <li>Vào GitHub Repo → <strong>Settings → Secrets and variables → Actions → New repository secret</strong>, thêm 2 khóa:
-                <ul style="margin-top:4px;">
-                  <li><code>TELEGRAM_BOT_TOKEN</code></li>
-                  <li><code>TELEGRAM_CHAT_ID</code></li>
-                </ul>
-              </li>
-              <li><em>(Tùy chọn bảo mật)</em> Bấm nút bên dưới để sao chép JSON danh mục thật của bạn và dán vào Secret <code>PORTFOLIO_OVERRIDE_JSON</code> — bot sẽ tự tính PnL, cảnh báo tái cân bằng &amp; chốt lời thật mà <strong>không lộ số tiền của bạn ra repo công khai</strong>.</li>
-            </ol>
-
+            <h2 style="margin:0;">Đồng bộ Dữ liệu Mua thật sang Bot Telegram</h2>
+            <p class="muted" style="margin:0;">
+              Mỗi lần bạn ghi thêm lệnh mua mới trên app này, bấm <strong>Sao chép JSON cho Secret GitHub</strong> và dán vào <code>Settings → Secrets → Actions → PORTFOLIO_OVERRIDE_JSON</code> để các báo cáo Telegram tự tính PnL, cảnh báo tái cân bằng và mốc chốt lời thật mà <strong>không lộ số tiền của bạn ra repo công khai</strong>.
+            </p>
             <div class="btn-row">
               <button type="button" id="btn-copy-secret" class="primary">📋 Sao chép JSON cho Secret GitHub</button>
               <button type="button" id="btn-export-backup">⬇ Tải file sao lưu máy</button>
@@ -335,16 +383,15 @@
               </label>
             </div>
             <div id="copy-feedback" class="muted"></div>
-
             <div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
               <a id="sheets-link" class="btn-link" href="#" target="_blank" rel="noopener noreferrer">📊 Mở Google Sheets theo dõi danh mục</a>
-              <span class="muted">Lịch gửi tự động GitHub Actions: <strong>08:00 hằng ngày</strong> • <strong>08:30 Chủ nhật</strong> • <strong>09:00 mùng 1 hàng tháng</strong> (giờ Việt Nam).</span>
+              <span class="muted">Lịch Telegram (ICT): <strong>08:07 hằng ngày</strong> (dự phòng 08:37) • <strong>08:17 Chủ nhật</strong> • <strong>09:13 mùng 1</strong>.</span>
             </div>
           </div>
 
           <div class="card" style="display:flex;flex-direction:column;gap:10px;min-width:0;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
-              <h2 style="margin:0;">Xem trước nội dung Báo cáo Telegram</h2>
+              <h2 style="margin:0;">Xem trước Báo cáo Telegram (EMA • Vol • OB • OI)</h2>
               <div class="segmented" role="group" aria-label="Loại báo cáo xem trước">
                 <button type="button" data-preview="daily" aria-pressed="true">Ngày</button>
                 <button type="button" data-preview="weekly" aria-pressed="false">Tuần</button>
@@ -358,9 +405,87 @@
     </section>
 
     <footer>
-      Crypto Cycle Tracker 2027 – 2029 • Dữ liệu giá từ CoinGecko &amp; Alternative.me • Công cụ lập kế hoạch &amp; kỷ luật cá nhân, không phải lời khuyên đầu tư.
+      Crypto Cycle Tracker 2027 – 2029 • Dữ liệu kỹ thuật từ OKX, Hyperliquid &amp; Alternative.me • Công cụ hỗ trợ kỷ luật cá nhân, không phải lời khuyên đầu tư.
     </footer>
   </main>
+
+  <!-- Native Accessible Quick-Buy Modal Dialog -->
+  <dialog id="quick-buy-dialog" aria-labelledby="quick-buy-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="quick-buy-title">🛒 Ghi lệnh mua nhanh</h1>
+      <button type="button" id="qb-close-btn" aria-label="Đóng hộp thoại">✕</button>
+    </div>
+    <form id="qb-form" class="dialog-body">
+      <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="field">
+          <label for="qb-symbol">Chọn đồng coin</label>
+          <select id="qb-symbol" required></select>
+        </div>
+        <div class="field">
+          <label for="qb-date">Ngày mua</label>
+          <input id="qb-date" type="date" required />
+        </div>
+      </div>
+
+      <div id="qb-zone-banner" class="alert-box"></div>
+
+      <div class="form-grid" style="grid-template-columns:110px 1fr;">
+        <div class="field">
+          <label for="qb-currency">Đơn vị</label>
+          <select id="qb-currency">
+            <option value="VND">VND</option>
+            <option value="USD">USD</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="qb-amount">Số tiền muốn mua</label>
+          <input id="qb-amount" type="number" step="any" min="1" required placeholder="VD: 10000000" class="mono" autofocus />
+        </div>
+      </div>
+
+      <div class="btn-row" id="qb-quick-amounts">
+        <button type="button" data-qb-preset="tranche1">Đợt 1 (15%)</button>
+        <button type="button" data-qb-preset="tranche2">Đợt 2 (20%)</button>
+        <button type="button" data-qb-preset="5m">5tr</button>
+        <button type="button" data-qb-preset="10m">10tr</button>
+        <button type="button" data-qb-preset="20m">20tr</button>
+      </div>
+
+      <div class="field">
+        <label for="qb-price">Giá coin lúc mua (USD — tự điền giá trực tiếp, có thể sửa)</label>
+        <input id="qb-price" type="number" step="any" min="0.00001" required class="mono" />
+      </div>
+
+      <div class="field">
+        <label for="qb-note">Ghi chú (Đợt giải ngân / Ví lưu ký)</label>
+        <input id="qb-note" type="text" placeholder="VD: Đợt 1 - Chuyển ví lạnh" />
+      </div>
+
+      <div class="calc-summary">
+        <div>
+          <div class="muted">Số lượng coin nhận được</div>
+          <div id="qb-calc-qty" class="mono" style="font-weight:700;font-size:0.95rem;">0</div>
+        </div>
+        <div>
+          <div class="muted">Quy đổi tiền mặt</div>
+          <div id="qb-calc-conv" class="mono" style="font-weight:700;font-size:0.95rem;">$0</div>
+        </div>
+        <div>
+          <div class="muted">Giá vốn TB mới sau lệnh</div>
+          <div id="qb-calc-new-avg" class="mono" style="font-weight:600;">--</div>
+        </div>
+        <div>
+          <div class="muted">Tiến độ ngân sách mã này</div>
+          <div id="qb-calc-budget-pct" class="mono" style="font-weight:600;">0%</div>
+        </div>
+      </div>
+
+      <div class="btn-row" style="justify-content:flex-end;padding-top:4px;">
+        <button type="button" id="qb-cancel-btn">Hủy</button>
+        <button type="submit" class="primary">✓ Lưu lệnh mua vào danh mục</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="./app.js" defer></script>
 </body>

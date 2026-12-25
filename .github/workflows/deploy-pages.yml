@@ -26,9 +26,10 @@ jobs:
 
       - name: Prepare public site artifact
         run: |
-          mkdir -p _site/config
+          mkdir -p _site/config _site/data
           cp index.html styles.css app.js _site/
           cp config/portfolio.json _site/config/
+          if [ -f data/market_snapshot.json ]; then cp data/market_snapshot.json _site/data/; fi
           touch _site/.nojekyll
 
       - name: Setup Pages

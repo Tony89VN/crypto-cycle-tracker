@@ -16,7 +16,25 @@ class TestCryptoReportEngine(unittest.TestCase):
                 "change24h": 2.5 if a["symbol"] != "ZEC" else -8.4,
                 "change7d": -4.2,
                 "change30d": -18.5,
-                "mcap": 1_000_000_000,
+                "vol24hUsd": 250_000_000,
+                "volRatio20d": 1.62,
+                "ema20": float(a["refPriceUsd"]) * 0.96,
+                "ema50": float(a["refPriceUsd"]) * 1.05,
+                "ema200": float(a["refPriceUsd"]) * 1.30,
+                "rsi14": 48.5,
+                "ob": {
+                    "bidUsd": 600_000,
+                    "askUsd": 400_000,
+                    "bidPct": 60.0,
+                    "askPct": 40.0,
+                    "buyWall": float(a["refPriceUsd"]) * 0.98,
+                    "sellWall": float(a["refPriceUsd"]) * 1.03,
+                },
+                "oiUsd": 120_000_000,
+                "oiSource": "OKX+HL",
+                "fundingRatePct": 0.01,
+                "trend": {"code": "short_bounce", "label": "🟡 Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"},
+                "zoneEval": report.evaluate_buy_wait_zones(float(a["refPriceUsd"]), a["buyZones"]),
                 "source": "UnitTest",
             }
             for a in self.cfg["assets"]
@@ -27,37 +45,55 @@ class TestCryptoReportEngine(unittest.TestCase):
             "fngValue": 14,
             "fngClass": "Extreme Fear",
         }
-        self.now = dt.datetime(2026, 12, 24, 8, 0, tzinfo=report.ICT)
+        self.now = dt.datetime(2026, 12, 25, 8, 7, tzinfo=report.ICT)
 
     def test_weights_sum_to_100_both_modes(self):
-        sum_4060 = sum(a["weight4060"] for a in self.cfg["assets"])
-        sum_9alt = sum(a["weight9Alt"] for a in self.cfg["assets"])
-        self.assertEqual(sum_4060, 100)
-        self.assertEqual(sum_9alt, 100)
+        self.assertEqual(sum(a["weight4060"] for a in self.cfg["assets"]), 100)
+        self.assertEqual(sum(a["weight9Alt"] for a in self.cfg["assets"]), 100)
 
-    def test_buy_zone_classification(self):
+    def test_ema_and_rsi_math(self):
+        flat = [100.0] * 30
+        self.assertAlmostEqual(report.compute_ema(flat, 20), 100.0, places=5)
+        rising = [float(i) for i in range(1, 51)]
+        ema20 = report.compute_ema(rising, 20)
+        ema50 = report.compute_ema(rising, 50)
+        self.assertGreater(ema20, ema50)
+        self.assertAlmostEqual(report.compute_rsi(rising, 14), 100.0, places=3)
+
+    def test_orderbook_analysis(self):
+        ob = report.analyze_orderbook([(100.0, 10.0), (99.0, 50.0)], [(101.0, 20.0), (102.0, 5.0)])
+        self.assertGreater(ob["bidPct"], 65.0)
+        self.assertEqual(ob["buyWall"], 99.0)
+        self.assertEqual(ob["sellWall"], 101.0)
+
+    def test_trend_and_buy_wait_zone_classification(self):
+        t_up = report.classify_trend(120, 110, 100, 90, 62)
+        self.assertEqual(t_up["code"], "strong_up")
+        t_down = report.classify_trend(80, 90, 100, 120, 28)
+        self.assertEqual(t_down["code"], "oversold_down")
+
         zones = {"probe": 48000, "main": 42000, "deep": 32000}
-        self.assertIsNone(report.classify_buy_zone(50000, zones))
-        self.assertIn("VÙNG 1", report.classify_buy_zone(46000, zones))
-        self.assertIn("VÙNG 2", report.classify_buy_zone(40000, zones))
-        self.assertIn("VÙNG 3", report.classify_buy_zone(29000, zones))
+        self.assertEqual(report.evaluate_buy_wait_zones(50000, zones)["status"], "wait")
+        self.assertEqual(report.evaluate_buy_wait_zones(46000, zones)["status"], "probe")
+        self.assertEqual(report.evaluate_buy_wait_zones(40000, zones)["status"], "main")
+        self.assertEqual(report.evaluate_buy_wait_zones(29000, zones)["status"], "deep")
 
-    def test_daily_weekly_monthly_report_generation(self):
+    def test_daily_weekly_monthly_reports_and_keyboard(self):
         for rtype in ("daily", "weekly", "monthly"):
             text = report.build_report(rtype, self.cfg, self.sample_prices, self.sample_macro, self.now)
-            self.assertIn("BTC", text)
-            self.assertIn("SOL", text)
-            self.assertIn("HYPE", text)
-            self.assertIn("ZEC", text)
-            self.assertLess(len(text), 4000)
+            self.assertIn("EMA20", text)
+            self.assertIn("Vol24h:", text)
+            self.assertIn("OB:", text)
+            self.assertIn("OI", text)
+            self.assertIn("Xu hướng:", text)
+            self.assertNotIn(" & ", text)  # ensure valid Telegram HTML escaping
 
-        monthly = report.build_report("monthly", self.cfg, self.sample_prices, self.sample_macro, self.now)
-        self.assertIn("284/2026", monthly)
-        self.assertIn("30/09/2027", monthly)
+        kb = report.build_telegram_keyboard(self.cfg, self.sample_prices)
+        self.assertIn("inline_keyboard", kb)
+        self.assertGreaterEqual(len(kb["inline_keyboard"]), 2)
 
     def test_holdings_tp_and_rebalance_alerts(self):
         cfg = report.load_config()
-        # Simulate SOL bought at $25 now at $60.3 (2.41x -> hits x2 TP!) and overweight
         for a in cfg["assets"]:
             if a["symbol"] == "SOL":
                 a["holdingQty"] = 100

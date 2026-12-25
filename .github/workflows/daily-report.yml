@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -24,10 +24,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Generate and send daily Telegram report
+      - name: Generate snapshot and send daily Telegram technical report
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
-        run: python3 scripts/report.py --type daily --dedupe-workflow daily-report.yml
+        run: python3 scripts/report.py --type daily --dedupe-workflow daily-report.yml --save-snapshot data/market_snapshot.json
+
+      - name: Update public technical snapshot (keeps web app fresh & prevents 60-day cron pause)
+        run: |
+          if [ -f data/market_snapshot.json ] && ! git diff --quiet data/market_snapshot.json 2>/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/market_snapshot.json
+            git commit -m "data: refresh daily public market technical snapshot" || exit 0
+            git push origin HEAD:main
+          fi

@@ -379,3 +379,82 @@ footer {
   color: var(--muted);
   font-size: 0.78rem;
 }
+
+
+/* Technical Microstructure Badges & Order Book Pressure Bar */
+.ob-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-alt);
+  min-width: 90px;
+  margin-top: 3px;
+}
+.ob-bid { background: var(--success); }
+.ob-ask { background: var(--danger); }
+
+.tech-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+/* Native Modal Dialog (Modern Web Guidance) */
+dialog {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  width: min(500px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.35);
+}
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.dialog-head h1 { font-size: 1.05rem; margin: 0; }
+.dialog-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.calc-summary {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+.toast-bar {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--success);
+  background: var(--surface);
+  color: var(--success);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+}

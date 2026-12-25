@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Automated Daily / Weekly / Monthly Crypto Cycle Report Generator & Telegram Sender.
-Zero third-party dependencies (Python 3.12 stdlib only) for fast, reliable GitHub Actions runs.
+Automated Daily / Weekly / Monthly Crypto Technical & Cycle Report Generator + Telegram Sender.
+Computes live EMA20/50/200, RSI14, Volume vs 20D Avg, Order Book (OB) Bid/Ask & Walls,
+Futures Open Interest (OI) & Funding Rate via OKX Public API + Hyperliquid/CoinGecko fallbacks.
+Zero third-party dependencies (Python 3.12 stdlib only).
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import html
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +23,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT_DIR / "config" / "portfolio.json"
+DEFAULT_WEB_APP_URL = "https://tony89vn.github.io/crypto-cycle-tracker/"
 ICT = dt.timezone(dt.timedelta(hours=7))
 
 COINGECKO_MARKETS_URL = (
@@ -28,28 +32,32 @@ COINGECKO_MARKETS_URL = (
 )
 COINGECKO_GLOBAL_URL = "https://api.coingecko.com/api/v3/global"
 FNG_URL = "https://api.alternative.me/fng/?limit=2"
-COINPAPRIKA_TICKERS = {
-    "BTC": "btc-bitcoin",
-    "ETH": "eth-ethereum",
-    "SOL": "sol-solana",
-    "LINK": "link-chainlink",
-    "HYPE": "hype-hyperliquid",
-    "XRP": "xrp-xrp",
-    "SUI": "sui-sui",
-    "NEAR": "near-near-protocol",
-    "HBAR": "hbar-hedera-hashgraph",
-    "RAY": "ray-raydium",
-    "ZEC": "zec-zcash",
-}
+OKX_BASE = "https://www.okx.com/api/v5"
+HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info"
 
 
 def http_get_json(url: str, timeout: int = 15) -> Any:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "crypto-cycle-tracker/1.0 (GitHub Actions)",
+            "User-Agent": "crypto-cycle-tracker/2.0 (GitHub Actions)",
             "Accept": "application/json",
         },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def http_post_json(url: str, payload: dict[str, Any], timeout: int = 15) -> Any:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "User-Agent": "crypto-cycle-tracker/2.0 (GitHub Actions)",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -79,63 +87,291 @@ def load_config(config_path: Path = CONFIG_PATH) -> dict[str, Any]:
     return cfg
 
 
-def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """Fetch live prices (USD), 24h/7d/30d changes, global BTC.D, and Fear & Greed."""
-    ids = ",".join(a["coingeckoId"] for a in assets)
-    prices: dict[str, dict[str, Any]] = {}
-    id_to_sym = {a["coingeckoId"]: a["symbol"] for a in assets}
+def compute_ema(values: list[float], period: int) -> float | None:
+    """Compute standard Exponential Moving Average over chronological close prices."""
+    if not values or period <= 0:
+        return None
+    if len(values) < period:
+        # Fallback to available span so newer listings still yield a meaningful EMA
+        if len(values) < max(5, period // 4):
+            return None
+        period = len(values)
+    k = 2.0 / (period + 1.0)
+    ema = sum(values[:period]) / period
+    for v in values[period:]:
+        ema = v * k + ema * (1.0 - k)
+    return ema
 
-    # Primary: CoinGecko /coins/markets
+
+def compute_rsi(closes: list[float], period: int = 14) -> float | None:
+    """Compute Wilder's RSI(14) over chronological close prices."""
+    if len(closes) < period + 1:
+        return None
+    gains = []
+    losses = []
+    for i in range(1, period + 1):
+        diff = closes[i] - closes[i - 1]
+        gains.append(max(diff, 0.0))
+        losses.append(max(-diff, 0.0))
+    avg_gain = sum(gains) / period
+    avg_loss = sum(losses) / period
+    for i in range(period + 1, len(closes)):
+        diff = closes[i] - closes[i - 1]
+        gain = max(diff, 0.0)
+        loss = max(-diff, 0.0)
+        avg_gain = (avg_gain * (period - 1) + gain) / period
+        avg_loss = (avg_loss * (period - 1) + loss) / period
+    if avg_loss == 0:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return 100.0 - (100.0 / (1.0 + rs))
+
+
+def analyze_orderbook(bids: list[tuple[float, float]], asks: list[tuple[float, float]]) -> dict[str, Any]:
+    """Compute Bid/Ask USD imbalance % and nearest largest support/resistance walls."""
+    bid_usd = sum(p * q for p, q in bids)
+    ask_usd = sum(p * q for p, q in asks)
+    total = bid_usd + ask_usd
+    bid_pct = (bid_usd / total * 100.0) if total > 0 else 50.0
+    ask_pct = 100.0 - bid_pct
+    buy_wall = max(bids, key=lambda x: x[0] * x[1])[0] if bids else None
+    sell_wall = max(asks, key=lambda x: x[0] * x[1])[0] if asks else None
+    return {
+        "bidUsd": bid_usd,
+        "askUsd": ask_usd,
+        "bidPct": round(bid_pct, 1),
+        "askPct": round(ask_pct, 1),
+        "buyWall": buy_wall,
+        "sellWall": sell_wall,
+    }
+
+
+def classify_trend(price: float, ema20: float | None, ema50: float | None, ema200: float | None, rsi14: float | None) -> dict[str, str]:
+    """Classify technical trend structure from price vs EMA20/50/200."""
+    if ema20 is None or ema50 is None:
+        return {"code": "neutral", "label": "⚪ Chưa đủ dữ liệu EMA"}
+    above20 = price >= ema20
+    above50 = price >= ema50
+    above200 = (price >= ema200) if ema200 is not None else None
+
+    if above200 is True:
+        if above20 and above50 and ema20 >= ema50:
+            return {"code": "strong_up", "label": "🟢 Uptrend mạnh (trên EMA20/50/200)"}
+        if not above20 and above50:
+            return {"code": "pullback_up", "label": "🟢 Uptrend — chỉnh test EMA50"}
+        return {"code": "consolidating_up", "label": "🟡 Trên EMA200 — tích lũy"}
+
+    if above200 is False:
+        if above20 and above50:
+            return {"code": "mid_recovery", "label": "🟡 Hồi phục trung hạn (vượt EMA20/50, dưới EMA200)"}
+        if above20 and not above50:
+            return {"code": "short_bounce", "label": "🟡 Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"}
+        if not above20 and not above50 and ema20 < ema50:
+            if rsi14 is not None and rsi14 <= 32:
+                return {"code": "oversold_down", "label": "🟠 Downtrend quá bán (RSI thấp — dễ tạo đáy)"}
+            return {"code": "downtrend", "label": "🔴 Downtrend (dưới EMA20/50/200)"}
+        return {"code": "bear_sideways", "label": "🟠 Tích lũy dưới EMA200"}
+
+    # Fallback when EMA200 unavailable
+    if above20 and above50:
+        return {"code": "short_up", "label": "🟢 Xu hướng tăng ngắn-trung hạn"}
+    if not above20 and not above50:
+        return {"code": "short_down", "label": "🔴 Xu hướng giảm ngắn-trung hạn"}
+    return {"code": "sideways", "label": "🟠 Đi ngang tích lũy"}
+
+
+def evaluate_buy_wait_zones(price: float, zones: dict[str, float]) -> dict[str, str]:
+    """Return explicit Buy Zone & Wait Zone guidance for an asset."""
+    probe = float(zones["probe"])
+    main = float(zones["main"])
+    deep = float(zones["deep"])
+
+    if price <= deep:
+        return {
+            "status": "deep",
+            "badge": "🔴 ĐANG Ở VÙNG MUA SÂU",
+            "buyZoneText": f"<= {fmt_usd(deep)} (Capitulation)",
+            "waitZoneText": f"Đã vào vùng sâu nhất — chia lệnh theo Đợt 4",
+        }
+    if price <= main:
+        return {
+            "status": "main",
+            "badge": "🟠 ĐANG Ở VÙNG MUA CHÍNH",
+            "buyZoneText": f"{fmt_usd(deep)} – {fmt_usd(main)}",
+            "waitZoneText": f"Vùng chờ sâu hơn: <= {fmt_usd(deep)}",
+        }
+    if price <= probe:
+        return {
+            "status": "probe",
+            "badge": "🟡 VÙNG MUA THĂM DÒ",
+            "buyZoneText": f"{fmt_usd(main)} – {fmt_usd(probe)}",
+            "waitZoneText": f"Vùng chờ mua mạnh: {fmt_usd(deep)} – {fmt_usd(main)}",
+        }
+    return {
+        "status": "wait",
+        "badge": "⏳ VÙNG CHỜ (CHƯA MUA ĐUỔI)",
+        "buyZoneText": f"{fmt_usd(main)} – {fmt_usd(probe)} (sâu <= {fmt_usd(deep)})",
+        "waitZoneText": f"Đang cao hơn vùng mua — chờ chỉnh <= {fmt_usd(probe)}",
+    }
+
+
+def fetch_okx_technical(sym: str) -> dict[str, Any]:
+    """Fetch 1D candles (EMA/RSI/Vol), Order Book (OB), and Swap OI/Funding from OKX."""
+    out: dict[str, Any] = {}
+    inst_spot = f"{sym}-USDT"
+    inst_swap = f"{sym}-USDT-SWAP"
+
+    # 1. Ticker 24h (price, 24h change, 24h quote volume)
     try:
-        rows = http_get_json(COINGECKO_MARKETS_URL.format(ids=urllib.parse.quote(ids)))
-        for row in rows:
-            sym = id_to_sym.get(row.get("id"))
-            if not sym:
+        tk = http_get_json(f"{OKX_BASE}/market/ticker?instId={inst_spot}", timeout=10).get("data", [])
+        if tk:
+            row = tk[0]
+            last = float(row["last"])
+            open24 = float(row["open24h"]) or last
+            out["price"] = last
+            out["change24h"] = ((last - open24) / open24 * 100.0) if open24 else 0.0
+            out["vol24hUsd"] = float(row.get("volCcy24h") or 0.0)
+            out["source"] = "OKX"
+    except Exception as exc:
+        print(f"[WARN] OKX ticker failed for {sym}: {exc}", file=sys.stderr)
+
+    # 2. Daily candles (up to 210 bars, OKX returns newest-first -> reverse to chronological)
+    try:
+        cd = http_get_json(f"{OKX_BASE}/market/candles?instId={inst_spot}&bar=1D&limit=210", timeout=12).get("data", [])
+        if cd:
+            cd_chrono = list(reversed(cd))
+            closes = [float(x[4]) for x in cd_chrono]
+            vol_quotes = [float(x[7]) for x in cd_chrono]
+            out["ema20"] = compute_ema(closes, 20)
+            out["ema50"] = compute_ema(closes, 50)
+            out["ema200"] = compute_ema(closes, 200)
+            out["rsi14"] = compute_rsi(closes, 14)
+            if len(closes) >= 8:
+                out["change7d"] = (closes[-1] - closes[-8]) / closes[-8] * 100.0
+            if len(closes) >= 31:
+                out["change30d"] = (closes[-1] - closes[-31]) / closes[-31] * 100.0
+            # Compare 24h volume (or latest bar) against 20-day completed average volume
+            hist_vols = vol_quotes[-21:-1] if len(vol_quotes) >= 21 else vol_quotes[:-1]
+            if hist_vols:
+                avg_v20 = sum(hist_vols) / len(hist_vols)
+                cur_v = out.get("vol24hUsd") or vol_quotes[-1]
+                out["volAvg20dUsd"] = avg_v20
+                out["volRatio20d"] = round(cur_v / avg_v20, 2) if avg_v20 > 0 else 1.0
+    except Exception as exc:
+        print(f"[WARN] OKX candles failed for {sym}: {exc}", file=sys.stderr)
+
+    # 3. Order Book depth (top 50 bids & asks)
+    try:
+        ob = http_get_json(f"{OKX_BASE}/market/books?instId={inst_spot}&sz=50", timeout=10).get("data", [])
+        if ob:
+            bids = [(float(x[0]), float(x[1])) for x in ob[0].get("bids", [])]
+            asks = [(float(x[0]), float(x[1])) for x in ob[0].get("asks", [])]
+            out["ob"] = analyze_orderbook(bids, asks)
+    except Exception as exc:
+        print(f"[WARN] OKX orderbook failed for {sym}: {exc}", file=sys.stderr)
+
+    # 4. Futures Open Interest (OI USD) & Funding Rate
+    try:
+        oi_d = http_get_json(f"{OKX_BASE}/public/open-interest?instType=SWAP&instId={inst_swap}", timeout=10).get("data", [])
+        if oi_d and oi_d[0].get("oiUsd"):
+            out["oiUsd"] = float(oi_d[0]["oiUsd"])
+    except Exception as exc:
+        print(f"[WARN] OKX OI failed for {sym}: {exc}", file=sys.stderr)
+
+    try:
+        fr_d = http_get_json(f"{OKX_BASE}/public/funding-rate?instId={inst_swap}", timeout=10).get("data", [])
+        if fr_d and fr_d[0].get("fundingRate"):
+            out["fundingRatePct"] = float(fr_d[0]["fundingRate"]) * 100.0
+    except Exception as exc:
+        print(f"[WARN] OKX funding failed for {sym}: {exc}", file=sys.stderr)
+
+    return out
+
+
+def fetch_hyperliquid_fallback() -> dict[str, dict[str, Any]]:
+    """Fetch markPx, OI USD, 24h volume, and hourly funding from Hyperliquid as fallback."""
+    res: dict[str, dict[str, Any]] = {}
+    try:
+        meta, ctxs = http_post_json(HYPERLIQUID_INFO_URL, {"type": "metaAndAssetCtxs"}, timeout=12)
+        for u, c in zip(meta.get("universe", []), ctxs):
+            name = u.get("name")
+            if not name:
                 continue
-            prices[sym] = {
-                "price": float(row.get("current_price") or 0),
-                "change24h": float(row.get("price_change_percentage_24h_in_currency") or row.get("price_change_percentage_24h") or 0),
-                "change7d": float(row.get("price_change_percentage_7d_in_currency") or 0),
-                "change30d": float(row.get("price_change_percentage_30d_in_currency") or 0),
-                "mcap": float(row.get("market_cap") or 0),
-                "source": "CoinGecko",
+            px = float(c.get("markPx") or 0)
+            prev = float(c.get("prevDayPx") or px)
+            oi_coins = float(c.get("openInterest") or 0)
+            res[name] = {
+                "price": px,
+                "change24h": ((px - prev) / prev * 100.0) if prev else 0.0,
+                "vol24hUsd": float(c.get("dayNtlVlm") or 0),
+                "oiUsd": oi_coins * px,
+                "fundingRatePct": float(c.get("funding") or 0) * 8.0 * 100.0,  # normalize to 8h equiv %
+                "source": "Hyperliquid",
             }
     except Exception as exc:
-        print(f"[WARN] CoinGecko /markets failed ({exc}); trying CoinPaprika fallback...", file=sys.stderr)
+        print(f"[WARN] Hyperliquid fallback failed: {exc}", file=sys.stderr)
+    return res
 
-    # Fallback per missing symbol via CoinPaprika
+
+def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Fetch full technical + market microstructure dataset for all configured assets."""
+    hl_map = fetch_hyperliquid_fallback()
+    prices: dict[str, dict[str, Any]] = {}
+
     for asset in assets:
         sym = asset["symbol"]
-        if sym in prices and prices[sym]["price"] > 0:
-            continue
-        cp_id = COINPAPRIKA_TICKERS.get(sym)
-        if cp_id:
-            try:
-                data = http_get_json(f"https://api.coinpaprika.com/v1/tickers/{cp_id}", timeout=10)
-                q = data.get("quotes", {}).get("USD", {})
-                if q.get("price"):
-                    prices[sym] = {
-                        "price": float(q["price"]),
-                        "change24h": float(q.get("percent_change_24h") or 0),
-                        "change7d": float(q.get("percent_change_7d") or 0),
-                        "change30d": float(q.get("percent_change_30d") or 0),
-                        "mcap": float(q.get("market_cap") or 0),
-                        "source": "CoinPaprika",
-                    }
-                    continue
-            except Exception as exc:
-                print(f"[WARN] CoinPaprika fallback failed for {sym}: {exc}", file=sys.stderr)
-        # Last-resort fallback to config reference price (clearly marked stale)
-        prices[sym] = {
-            "price": float(asset["refPriceUsd"]),
-            "change24h": 0.0,
-            "change7d": 0.0,
-            "change30d": 0.0,
-            "mcap": 0.0,
-            "source": "Ref(Offline)",
-        }
+        tech = fetch_okx_technical(sym)
+        hl = hl_map.get(sym, {})
 
-    # Global metrics (BTC.D, Total MCap) & Fear & Greed
+        price = tech.get("price") or hl.get("price") or float(asset["refPriceUsd"])
+        change24h = tech.get("change24h") if "change24h" in tech else hl.get("change24h", 0.0)
+        change7d = tech.get("change7d", 0.0)
+        change30d = tech.get("change30d", 0.0)
+        vol24h = tech.get("vol24hUsd") or hl.get("vol24hUsd") or 0.0
+        vol_ratio = tech.get("volRatio20d")
+        oi_usd = tech.get("oiUsd") or hl.get("oiUsd")
+        # Add Hyperliquid OI context if both available (we display OKX/HL primary venue OI clearly)
+        if tech.get("oiUsd") and hl.get("oiUsd"):
+            oi_usd = tech["oiUsd"] + hl["oiUsd"]
+            oi_note = "OKX+HL"
+        elif tech.get("oiUsd"):
+            oi_note = "OKX"
+        elif hl.get("oiUsd"):
+            oi_note = "HL"
+        else:
+            oi_note = ""
+
+        funding_pct = tech.get("fundingRatePct") if "fundingRatePct" in tech else hl.get("fundingRatePct")
+        ema20 = tech.get("ema20")
+        ema50 = tech.get("ema50")
+        ema200 = tech.get("ema200")
+        rsi14 = tech.get("rsi14")
+        ob = tech.get("ob")
+        trend = classify_trend(price, ema20, ema50, ema200, rsi14)
+        zones = evaluate_buy_wait_zones(price, asset["buyZones"])
+
+        prices[sym] = {
+            "price": price,
+            "change24h": round(change24h, 2),
+            "change7d": round(change7d, 2),
+            "change30d": round(change30d, 2),
+            "vol24hUsd": vol24h,
+            "volRatio20d": vol_ratio,
+            "ema20": ema20,
+            "ema50": ema50,
+            "ema200": ema200,
+            "rsi14": round(rsi14, 1) if rsi14 is not None else None,
+            "ob": ob,
+            "oiUsd": oi_usd,
+            "oiSource": oi_note,
+            "fundingRatePct": round(funding_pct, 4) if funding_pct is not None else None,
+            "trend": trend,
+            "zoneEval": zones,
+            "source": tech.get("source") or hl.get("source") or "Ref",
+        }
+        time.sleep(0.08)  # gentle pacing for public OKX endpoints
+
+    # Macro: BTC Dominance, Total Market Cap, Fear & Greed
     macro: dict[str, Any] = {"btcDominance": None, "totalMcapUsd": None, "fngValue": None, "fngClass": None}
     try:
         g = http_get_json(COINGECKO_GLOBAL_URL, timeout=10).get("data", {})
@@ -155,7 +391,9 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
     return prices, macro
 
 
-def fmt_usd(price: float) -> str:
+def fmt_usd(price: float | None) -> str:
+    if price is None:
+        return "--"
     if price >= 1000:
         return f"${price:,.0f}"
     if price >= 10:
@@ -163,6 +401,16 @@ def fmt_usd(price: float) -> str:
     if price >= 0.5:
         return f"${price:,.3f}"
     return f"${price:,.4f}"
+
+
+def fmt_compact_usd(val: float | None) -> str:
+    if val is None or val <= 0:
+        return "--"
+    if val >= 1e9:
+        return f"${val/1e9:.2f}B"
+    if val >= 1e6:
+        return f"${val/1e6:.1f}M"
+    return f"${val/1e3:.0f}K"
 
 
 def fmt_pct(val: float) -> str:
@@ -192,7 +440,7 @@ def get_active_btc_tranche(btc_price: float, tranches: list[dict[str, Any]]) -> 
         if bmin <= btc_price <= bmax:
             return f"{t['name']} ({t['pct']}% vốn)"
     if btc_price > 48000:
-        return "Ngoài vùng mua 2027 (> $48,000 — kiên nhẫn chờ hoặc giữ hàng)"
+        return "Ngoài vùng mua 2027 (> $48,000 — chờ chỉnh hoặc giữ hàng)"
     return "Đợt 4 — Capitulation (< $30,000)"
 
 
@@ -203,7 +451,7 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
     total_val_vnd = 0.0
     rebalance_alerts: list[str] = []
     tp_alerts: list[str] = []
-    zone_hits: list[str] = []
+    buy_zone_syms: list[tuple[str, float, str]] = []
 
     asset_values: dict[str, float] = {}
     for a in cfg["assets"]:
@@ -216,7 +464,7 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
         if w > 0:
             z = classify_buy_zone(p, a["buyZones"])
             if z:
-                zone_hits.append(f"• <b>{sym}</b> ({fmt_usd(p)}): {z}")
+                buy_zone_syms.append((sym, p, z))
 
         if qty > 0 and entry > 0:
             val_vnd = qty * p * fx
@@ -250,13 +498,67 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
         "totalValVnd": total_val_vnd,
         "pnlVnd": total_val_vnd - total_cost_vnd,
         "pnlPct": ((total_val_vnd - total_cost_vnd) / total_cost_vnd * 100.0) if total_cost_vnd > 0 else 0.0,
-        "zoneHits": zone_hits,
+        "buyZoneSyms": buy_zone_syms,
+        "zoneHits": [f"• <b>{s}</b> ({fmt_usd(pr)}): {zl}" for s, pr, zl in buy_zone_syms],
         "tpAlerts": tp_alerts,
         "rebalanceAlerts": rebalance_alerts,
     }
 
 
-def build_report(report_type: str, cfg: dict[str, Any], prices: dict[str, dict[str, Any]], macro: dict[str, Any], now: dt.datetime | None = None) -> str:
+def format_coin_block(asset: dict[str, Any], p: dict[str, Any], report_type: str) -> str:
+    """Format a compact, high-signal technical block per coin (EMA, Vol, OB, OI, Trend, Buy/Wait)."""
+    sym = asset["symbol"]
+    ch = p["change30d"] if report_type == "monthly" else (p["change7d"] if report_type == "weekly" else p["change24h"])
+    ch_lbl = "30d" if report_type == "monthly" else ("7d" if report_type == "weekly" else "24h")
+    icon = "🟢" if ch >= 0 else "🔻"
+
+    ema_str = f"EMA20 <code>{fmt_usd(p.get('ema20'))}</code> | 50 <code>{fmt_usd(p.get('ema50'))}</code> | 200 <code>{fmt_usd(p.get('ema200'))}</code>"
+    rsi_part = f" | RSI14: <b>{p['rsi14']:.0f}</b>" if p.get("rsi14") is not None else ""
+
+    vol_ratio = p.get("volRatio20d")
+    vol_tag = ""
+    if vol_ratio is not None:
+        if vol_ratio >= 1.5:
+            vol_tag = f" ({vol_ratio:.2f}x TB20 🔥)"
+        elif vol_ratio < 0.75:
+            vol_tag = f" ({vol_ratio:.2f}x TB20 yếu)"
+        else:
+            vol_tag = f" ({vol_ratio:.2f}x TB20)"
+    vol_str = f"Vol24h: <code>{fmt_compact_usd(p.get('vol24hUsd'))}</code>{vol_tag}"
+
+    ob = p.get("ob")
+    if ob:
+        wall_str = f" | Tường mua {fmt_usd(ob['buyWall'])} / bán {fmt_usd(ob['sellWall'])}" if ob.get("buyWall") and ob.get("sellWall") else ""
+        ob_str = f"OB: Mua <b>{ob['bidPct']:.0f}%</b> / Bán {ob['askPct']:.0f}%{wall_str}"
+    else:
+        ob_str = "OB: --"
+
+    oi_val = fmt_compact_usd(p.get("oiUsd"))
+    oi_src = f" ({p['oiSource']})" if p.get("oiSource") else ""
+    fund = p.get("fundingRatePct")
+    fund_str = f" | Fund: <code>{fund:+.4f}%</code>" if fund is not None else ""
+    oi_str = f"OI{oi_src}: <code>{oi_val}</code>{fund_str}"
+
+    trend_lbl = html.escape(p.get("trend", {}).get("label", "--"))
+    ze = p.get("zoneEval") or evaluate_buy_wait_zones(p["price"], asset["buyZones"])
+
+    return "\n".join([
+        f"{icon} <b>{sym}</b>: <code>{fmt_usd(p['price'])}</code> ({ch_lbl}: <b>{fmt_pct(ch)}</b>){rsi_part}",
+        f"   • {ema_str}",
+        f"   • {vol_str} | {oi_str}",
+        f"   • {ob_str}",
+        f"   • Xu hướng: {trend_lbl}",
+        f"   • {html.escape(ze['badge'])} | Mua: <code>{html.escape(ze['buyZoneText'])}</code> | Chờ: {html.escape(ze['waitZoneText'])}",
+    ])
+
+
+def build_report(
+    report_type: str,
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    macro: dict[str, Any],
+    now: dt.datetime | None = None,
+) -> str:
     now = now or dt.datetime.now(ICT)
     date_str = now.strftime("%d/%m/%Y %H:%M ICT")
     meta = cfg["meta"]
@@ -269,86 +571,66 @@ def build_report(report_type: str, cfg: dict[str, Any], prices: dict[str, dict[s
     port = compute_portfolio_status(cfg, prices)
 
     titles = {
-        "daily": "📊 BÁO CÁO CRYPTO HẰNG NGÀY",
-        "weekly": "📈 BÁO CÁO TỔNG KẾT CRYPTO TUẦN",
-        "monthly": "🗓️ BÁO CÁO CHU KỲ &amp; PHÁP LÝ THÁNG",
+        "daily": "📊 BÁO CÁO KỸ THUẬT &amp; DÒNG TIỀN CRYPTO HẰNG NGÀY",
+        "weekly": "📈 BÁO CÁO PHÂN TÍCH CRYPTO TUẦN (EMA • VOL • OB • OI)",
+        "monthly": "🗓️ BÁO CÁO CHU KỲ, KỸ THUẬT &amp; PHÁP LÝ THÁNG",
     }
     header = titles.get(report_type, titles["daily"])
     lines: list[str] = [
         f"<b>{header}</b>",
         f"🕒 <i>{date_str}</i> | Chế độ: <code>{'40/60 Chuẩn' if meta.get('mode') == '4060' else '100% 9 Altcoin'}</code>",
         "",
-        "<b>1. TỔNG QUAN THỊ TRƯỜNG</b>",
+        "<b>1. TỔNG QUAN VĨ MÔ &amp; CHU KỲ</b>",
         f"• <b>BTC</b>: <code>{fmt_usd(btc_p)}</code> ({fmt_pct(prices['BTC']['change24h'])} 24h | {fmt_pct(prices['BTC']['change7d'])} 7d) | Cách ATH: <b>-{dd_ath:.1f}%</b>",
-        f"• <b>ETH</b>: <code>{fmt_usd(eth_p)}</code> ({fmt_pct(prices['ETH']['change24h'])} 24h | ETH/BTC: <code>{eth_btc:.5f}</code>)",
+        f"• <b>ETH/BTC</b>: <code>{eth_btc:.5f}</code> | Vùng Value Averaging BTC: <b>{html.escape(tranche_status)}</b>",
     ]
-
     if macro.get("btcDominance") is not None:
         mcap_t = (macro["totalMcapUsd"] or 0) / 1e12
-        lines.append(f"• Vốn hóa toàn thị trường: <b>${mcap_t:.2f}T</b> | BTC.D: <b>{macro['btcDominance']:.1f}%</b>")
+        lines.append(f"• Tổng vốn hóa: <b>${mcap_t:.2f}T</b> | BTC.D: <b>{macro['btcDominance']:.1f}%</b>")
     if macro.get("fngValue") is not None:
         lines.append(f"• Tâm lý (Fear &amp; Greed): <b>{macro['fngValue']}/100 ({html.escape(str(macro['fngClass']))})</b>")
-    lines.append(f"• Vùng Value Averaging BTC: <b>{html.escape(tranche_status)}</b>")
 
-    # Asset price table
+    # Core + Large-Cap
     lines.append("")
-    if report_type == "daily":
-        lines.append("<b>2. BẢNG GIÁ 9 ALTCOIN TRỌNG TÂM (24H)</b>")
-        for a in cfg["assets"]:
-            if a["tier"] == "Core":
-                continue
-            s = a["symbol"]
-            p = prices[s]
-            icon = "🟢" if p["change24h"] >= 0 else "🔻"
-            lines.append(f"{icon} <b>{s:4s}</b>: <code>{fmt_usd(p['price'])}</code> ({fmt_pct(p['change24h'])})")
-    elif report_type == "weekly":
-        lines.append("<b>2. HIỆU SUẤT 7 NGÀY — 9 ALTCOIN TRỌNG TÂM</b>")
-        alts = [a for a in cfg["assets"] if a["tier"] != "Core"]
-        alts_sorted = sorted(alts, key=lambda x: prices[x["symbol"]]["change7d"], reverse=True)
-        for a in alts_sorted:
-            s = a["symbol"]
-            p = prices[s]
-            icon = "🟢" if p["change7d"] >= 0 else "🔻"
-            lines.append(f"{icon} <b>{s:4s}</b>: <code>{fmt_usd(p['price'])}</code> | 7d: <b>{fmt_pct(p['change7d'])}</b> (24h: {fmt_pct(p['change24h'])})")
-    else:
-        lines.append("<b>2. HIỆU SUẤT 30 NGÀY &amp; TRẠNG THÁI CHU KỲ</b>")
-        for a in cfg["assets"]:
-            s = a["symbol"]
-            p = prices[s]
-            icon = "🟢" if p["change30d"] >= 0 else "🔻"
-            lines.append(f"{icon} <b>{s:4s}</b>: <code>{fmt_usd(p['price'])}</code> | 30d: <b>{fmt_pct(p['change30d'])}</b> | 7d: {fmt_pct(p['change7d'])}")
+    lines.append("<b>2. PHÂN TÍCH CORE (BTC, ETH) &amp; LARGE-CAP (SOL, LINK, HYPE, XRP)</b>")
+    for a in cfg["assets"]:
+        if a["tier"] in ("Core", "Large-Cap"):
+            lines.append(format_coin_block(a, prices[a["symbol"]], report_type))
 
-    # Buy zone alerts
+    # Mid-Cap
     lines.append("")
-    lines.append("<b>3. TÍN HIỆU VÙNG GIẢI NGÂN (VALUE AVERAGING)</b>")
+    lines.append("<b>3. PHÂN TÍCH MID-CAP (SUI, NEAR, HBAR, RAY, ZEC)</b>")
+    for a in cfg["assets"]:
+        if a["tier"] == "Mid-Cap":
+            lines.append(format_coin_block(a, prices[a["symbol"]], report_type))
+
+    # Summary of Buy Zones
+    lines.append("")
+    lines.append("<b>4. TỔNG HỢP VÙNG MUA &amp; HÀNH ĐỘNG NHANH</b>")
     if port["zoneHits"]:
         lines.extend(port["zoneHits"])
     else:
-        lines.append("• Hiện chưa có mã nào nằm trong vùng chiết khấu mua mới.")
+        lines.append("• Hiện chưa có mã nào nằm trong vùng chiết khấu mua mới — kiên nhẫn chờ theo kỷ luật.")
 
-    # Personal holdings & PnL / Rebalancing / Take-Profit (if populated)
     if port["hasHoldings"]:
         lines.append("")
-        lines.append("<b>4. TÌNH TRẠNG DANH MỤC THỰC TẾ</b>")
+        lines.append("<b>5. DANH MỤC THỰC TẾ CỦA BẠN</b>")
         lines.append(
-            f"• Vốn đã giải ngân: <b>{fmt_vnd_trieu(port['totalCostVnd'])}</b> → Giá trị hiện tại: <b>{fmt_vnd_trieu(port['totalValVnd'])}</b> "
+            f"• Vốn mua: <b>{fmt_vnd_trieu(port['totalCostVnd'])}</b> → Hiện tại: <b>{fmt_vnd_trieu(port['totalValVnd'])}</b> "
             f"(<b>{fmt_pct(port['pnlPct'])}</b>)"
         )
         if port["tpAlerts"]:
             lines.extend(port["tpAlerts"])
         if port["rebalanceAlerts"]:
             lines.extend(port["rebalanceAlerts"])
-        elif report_type in ("weekly", "monthly"):
-            lines.append("• Tỷ trọng thực tế đang nằm trong biên độ ổn định (&lt; 5% lệch).")
 
-    # Weekly & Monthly strategic checklists
     if report_type == "weekly":
         lines.extend([
             "",
             "<b>📌 LƯU Ý QUẢN TRỊ RỦI RO TUẦN NÀY</b>",
             "• <b>HYPE</b>: Theo dõi áp lực cung sau các kỳ unlock, không FOMO đuổi &gt; $65.",
             "• <b>SOL + RAY</b>: Kiểm tra tổng tỷ trọng hệ Solana không vượt 15% (chế độ 40/60).",
-            "• <b>ZEC</b>: Chỉ cân nhắc nếu chiết khấu sâu &lt; $480 và theo dõi tính hợp pháp niêm yết tại VN.",
+            "• <b>ZEC</b>: Chỉ cân nhắc nếu chiết khấu sâu &lt; $480 và kiểm tra khả năng niêm yết tại VN.",
             "• <b>SUI</b>: Ưu tiên mua sau ngày unlock token định kỳ hàng tháng.",
         ])
 
@@ -356,30 +638,55 @@ def build_report(report_type: str, cfg: dict[str, Any], prices: dict[str, dict[s
         lines.extend([
             "",
             "<b>🏛️ RÀ SOÁT PHÁP LÝ VIỆT NAM &amp; BẢO MẬT THÁNG NÀY</b>",
-            "• Kiểm tra thông báo Bộ Tài chính: Sàn giao dịch tài sản mã hóa thí điểm đầu tiên đã được cấp phép chưa? (Kích hoạt mốc chuyển tiếp <b>6 tháng</b> theo NQ 05/2025 &amp; NĐ 284/2026).",
-            "• Rà soát hạn <b>Time-based Fallback (30/09/2027)</b>: Nếu các đợt chiết khấu sâu chưa khớp trước Q4/2027, chuyển tiền dự phòng sang DCA đều trước Halving 04/2028.",
+            "• Kiểm tra thông báo Bộ Tài chính về sàn tài sản mã hóa thí điểm đầu tiên (kích hoạt mốc chuyển tiếp <b>6 tháng</b> theo NQ 05/2025 &amp; NĐ 284/2026).",
+            "• Rà soát hạn <b>Time-based Fallback (30/09/2027)</b> trước Halving 04/2028.",
             "• Kiểm tra 4 chỉ báo đỉnh chu kỳ (MVRV Z-Score, Fear &amp; Greed &gt; 85 kéo dài, Retail FOMO, nến tuần thủng EMA 21).",
-            "• Đối chiếu sao kê ngân hàng &amp; cập nhật đầy đủ tab <code>Nhat_Ky_Giao_Dich</code>.",
         ])
 
-    sheets_url = meta.get("googleSheetsUrl")
-    if sheets_url:
-        lines.extend([
-            "",
-            f"🔗 <a href=\"{html.escape(sheets_url)}\">Mở Google Sheets theo dõi danh mục</a>",
-        ])
-
-    lines.append("<i>⚠️ Báo cáo tự động phục vụ theo dõi kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>")
+    lines.extend([
+        "",
+        "🛒 <i>Muốn mua mã nào? Bấm nút <b>Nhập lệnh mua nhanh</b> ngay bên dưới để nhập Số tiền (VND/USD) &amp; Giá khớp thực tế — app tự tính số lượng coin và cập nhật danh mục riêng tư của bạn!</i>",
+        "<i>⚠️ Dữ liệu kỹ thuật phục vụ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
+    ])
     return "\n".join(lines)
 
 
-def send_telegram_message(token: str, chat_id: str, html_text: str) -> None:
-    """Send HTML message via Telegram Bot API, splitting cleanly if > 3900 chars."""
+def build_telegram_keyboard(cfg: dict[str, Any], prices: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Build Telegram inline keyboard with 1-click Quick-Buy deep links into the Web App."""
+    web_url = cfg["meta"].get("webAppUrl", DEFAULT_WEB_APP_URL).rstrip("/") + "/"
+    sheets_url = cfg["meta"].get("googleSheetsUrl", "")
+    port = compute_portfolio_status(cfg, prices)
+
+    rows: list[list[dict[str, str]]] = [
+        [{"text": "🛒 Mở Web App nhập lệnh mua nhanh", "url": f"{web_url}?action=buy"}]
+    ]
+
+    # Add quick-buy buttons for up to 4 coins currently in Buy Zone
+    quick_btns: list[dict[str, str]] = []
+    for sym, pr, _ in port["buyZoneSyms"][:4]:
+        q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
+        quick_btns.append({"text": f"🛒 Mua {sym} ({fmt_usd(pr)})", "url": q_url})
+    for i in range(0, len(quick_btns), 2):
+        rows.append(quick_btns[i : i + 2])
+
+    if sheets_url:
+        rows.append([{"text": "📊 Mở Google Sheets theo dõi danh mục", "url": sheets_url}])
+
+    return {"inline_keyboard": rows}
+
+
+def send_telegram_message(
+    token: str,
+    chat_id: str,
+    html_text: str,
+    reply_markup: dict[str, Any] | None = None,
+) -> None:
+    """Send HTML message via Telegram Bot API, splitting cleanly by coin blocks if > 3800 chars."""
     chunks: list[str] = []
     current: list[str] = []
     cur_len = 0
     for line in html_text.splitlines():
-        if cur_len + len(line) + 1 > 3900 and current:
+        if cur_len + len(line) + 1 > 3800 and current:
             chunks.append("\n".join(current))
             current = [line]
             cur_len = len(line)
@@ -391,14 +698,16 @@ def send_telegram_message(token: str, chat_id: str, html_text: str) -> None:
 
     api_url = f"https://api.telegram.org/bot{token}/sendMessage"
     for idx, chunk in enumerate(chunks, start=1):
-        payload = json.dumps(
-            {
-                "chat_id": chat_id,
-                "text": chunk,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": True,
-            }
-        ).encode("utf-8")
+        body_dict: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": chunk,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if reply_markup and idx == len(chunks):
+            body_dict["reply_markup"] = reply_markup
+
+        payload = json.dumps(body_dict).encode("utf-8")
         req = urllib.request.Request(
             api_url,
             data=payload,
@@ -414,6 +723,19 @@ def send_telegram_message(token: str, chat_id: str, html_text: str) -> None:
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Telegram HTTP {exc.code}: {err_body}") from exc
+
+
+def save_market_snapshot(path: Path, prices: dict[str, dict[str, Any]], macro: dict[str, Any]) -> None:
+    """Save public technical market snapshot JSON for the GitHub Pages Web App."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "updatedAt": dt.datetime.now(ICT).isoformat(),
+        "macro": macro,
+        "assets": prices,
+    }
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    print(f"[OK] Saved public technical snapshot to {path}")
 
 
 def already_sent_today_on_schedule(
@@ -437,7 +759,7 @@ def already_sent_today_on_schedule(
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
-            "User-Agent": "crypto-cycle-tracker/1.0",
+            "User-Agent": "crypto-cycle-tracker/2.0",
         },
     )
     try:
@@ -458,9 +780,10 @@ def already_sent_today_on_schedule(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Crypto Cycle Telegram Report Generator")
+    parser = argparse.ArgumentParser(description="Crypto Technical & Cycle Telegram Report Generator")
     parser.add_argument("--type", choices=["daily", "weekly", "monthly"], default="daily")
     parser.add_argument("--dry-run", action="store_true", help="Print report to stdout without calling Telegram API")
+    parser.add_argument("--save-snapshot", default="", help="Optional path to write public market_snapshot.json")
     parser.add_argument(
         "--dedupe-workflow",
         default="",
@@ -484,25 +807,30 @@ def main() -> int:
 
     cfg = load_config()
     prices, macro = fetch_market_data(cfg["assets"])
+
+    if args.save_snapshot:
+        save_market_snapshot(Path(args.save_snapshot), prices, macro)
+
     report_html = build_report(args.type, cfg, prices, macro)
+    keyboard = build_telegram_keyboard(cfg, prices)
 
     if args.dry_run:
         print(report_html)
+        print("\n--- INLINE KEYBOARD ---")
+        print(json.dumps(keyboard, ensure_ascii=False, indent=2))
         return 0
 
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         print(
-            "[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret.\n"
-            "Add both in GitHub Repo -> Settings -> Secrets and variables -> Actions.",
+            "[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret.",
             file=sys.stderr,
         )
-        print("\n--- Preview of generated report ---\n")
         print(report_html)
         return 1
 
-    send_telegram_message(token, chat_id, report_html)
+    send_telegram_message(token, chat_id, report_html, reply_markup=keyboard)
     return 0
 
 

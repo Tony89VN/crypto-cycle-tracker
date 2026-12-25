@@ -1,6 +1,11 @@
 (() => {
-  const STORAGE_KEY = 'crypto_cycle_tracker_v1';
+  const STORAGE_KEY = 'crypto_cycle_tracker_v2';
+  const LEGACY_KEY = 'crypto_cycle_tracker_v1';
+
   let baseConfig = null;
+  let marketSnapshot = null;
+  let lastSavedTrade = null;
+
   let state = {
     mode: '4060',
     capitalVnd: 500000000,
@@ -10,19 +15,26 @@
     tranchesActive: [true, true, true, false, false],
     theme: 'auto',
     previewType: 'daily',
+    techFilter: 'all',
   };
-  let livePrices = {};
+
+  let liveData = {};
   let macro = { btcDominance: null, totalMcapUsd: null, fngValue: null, fngClass: null };
 
   const $ = (id) => document.getElementById(id);
   const fmtTrieu = (vnd) => `${(vnd / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tr`;
-  const fmtVnd = (vnd) => `${Math.round(vnd).toLocaleString('vi-VN')} VND`;
   const fmtUsd = (p) => {
-    if (!Number.isFinite(p)) return '$0';
+    if (p === null || p === undefined || !Number.isFinite(p)) return '--';
     if (p >= 1000) return `$${Math.round(p).toLocaleString('en-US')}`;
     if (p >= 10) return `$${p.toFixed(2)}`;
     if (p >= 0.5) return `$${p.toFixed(3)}`;
     return `$${p.toFixed(4)}`;
+  };
+  const fmtCompactUsd = (val) => {
+    if (!val || val <= 0) return '--';
+    if (val >= 1e9) return `$${(val / 1e9).toFixed(2)}B`;
+    if (val >= 1e6) return `$${(val / 1e6).toFixed(1)}M`;
+    return `$${(val / 1e3).toFixed(0)}K`;
   };
   const fmtPct = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
 
@@ -32,45 +44,80 @@
 
   function loadSavedState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        state = { ...state, ...parsed };
-      }
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
+      if (raw) state = { ...state, ...JSON.parse(raw) };
     } catch (_) {}
   }
 
   function applyTheme() {
     const root = document.documentElement;
-    if (state.theme === 'light' || state.theme === 'dark') {
-      root.setAttribute('data-theme', state.theme);
-    } else {
-      root.removeAttribute('data-theme');
-    }
+    if (state.theme === 'light' || state.theme === 'dark') root.setAttribute('data-theme', state.theme);
+    else root.removeAttribute('data-theme');
   }
 
   function getWeight(asset) {
-    if (state.weights && typeof state.weights[asset.symbol] === 'number') {
-      return state.weights[asset.symbol];
-    }
+    if (state.weights && typeof state.weights[asset.symbol] === 'number') return state.weights[asset.symbol];
     return state.mode === '4060' ? asset.weight4060 : asset.weight9Alt;
   }
 
-  function getPriceObj(asset) {
-    return livePrices[asset.symbol] || {
-      price: asset.refPriceUsd,
-      change24h: 0,
-      change7d: 0,
-      change30d: 0,
-      source: 'Ref 24/12/2026',
+  function evaluateZones(price, z) {
+    if (price <= z.deep) {
+      return {
+        status: 'deep',
+        cls: 'err',
+        badge: '🔴 Vùng mua sâu',
+        buyText: `<= ${fmtUsd(z.deep)}`,
+        waitText: 'Đã ở vùng sâu nhất (Đợt 4)',
+      };
+    }
+    if (price <= z.main) {
+      return {
+        status: 'main',
+        cls: 'warn',
+        badge: '🟠 Vùng mua chính',
+        buyText: `${fmtUsd(z.deep)} – ${fmtUsd(z.main)}`,
+        waitText: `Chờ sâu <= ${fmtUsd(z.deep)}`,
+      };
+    }
+    if (price <= z.probe) {
+      return {
+        status: 'probe',
+        cls: 'ok',
+        badge: '🟡 Vùng thăm dò',
+        buyText: `${fmtUsd(z.main)} – ${fmtUsd(z.probe)}`,
+        waitText: `Chờ mạnh ${fmtUsd(z.deep)} – ${fmtUsd(z.main)}`,
+      };
+    }
+    return {
+      status: 'wait',
+      cls: '',
+      badge: '⏳ Vùng chờ',
+      buyText: `${fmtUsd(z.main)} – ${fmtUsd(z.probe)}`,
+      waitText: `Chờ chỉnh <= ${fmtUsd(z.probe)}`,
+    };
+  }
+
+  function getAssetMarket(asset) {
+    const snap = marketSnapshot?.assets?.[asset.symbol] || {};
+    const live = liveData[asset.symbol] || {};
+    const price = live.price || snap.price || asset.refPriceUsd;
+    return {
+      ...snap,
+      ...live,
+      price,
+      change24h: live.change24h ?? snap.change24h ?? 0,
+      change7d: snap.change7d ?? 0,
+      change30d: snap.change30d ?? 0,
+      vol24hUsd: live.vol24hUsd || snap.vol24hUsd || 0,
+      oiUsd: snap.oiUsd || live.oiUsd || null,
+      fundingRatePct: live.fundingRatePct ?? snap.fundingRatePct ?? null,
+      zoneEval: evaluateZones(price, asset.buyZones),
     };
   }
 
   function computeHoldingsMap() {
     const map = {};
-    for (const a of baseConfig.assets) {
-      map[a.symbol] = { qty: 0, buyCostUsd: 0, buyQty: 0, netCostUsd: 0 };
-    }
+    for (const a of baseConfig.assets) map[a.symbol] = { qty: 0, buyCostUsd: 0, buyQty: 0, netCostUsd: 0 };
     for (const t of state.trades) {
       const h = map[t.symbol];
       if (!h) continue;
@@ -86,65 +133,89 @@
       }
     }
     for (const sym of Object.keys(map)) {
-      const h = map[sym];
-      h.avgEntryUsd = h.buyQty > 0 ? h.buyCostUsd / h.buyQty : 0;
+      map[sym].avgEntryUsd = map[sym].buyQty > 0 ? map[sym].buyCostUsd / map[sym].buyQty : 0;
     }
     return map;
   }
 
-  function classifyZone(price, z) {
-    if (price <= z.deep) return { cls: 'err', text: 'Vùng 3: Chiết khấu sâu' };
-    if (price <= z.main) return { cls: 'warn', text: 'Vùng 2: Tích lũy chính' };
-    if (price <= z.probe) return { cls: 'ok', text: 'Vùng 1: Thăm dò' };
-    return { cls: '', text: 'Ngoài vùng mua' };
-  }
-
-  async function fetchLiveMarket() {
+  async function loadSnapshotAndLive() {
     const badge = $('price-status-badge');
-    badge.textContent = 'Đang cập nhật giá...';
+    badge.textContent = 'Đang tải dữ liệu kỹ thuật...';
     badge.className = 'badge';
-    const ids = baseConfig.assets.map((a) => a.coingeckoId).join(',');
-    const idMap = Object.fromEntries(baseConfig.assets.map((a) => [a.coingeckoId, a.symbol]));
 
+    // 1. Load public OKX technical snapshot (EMA20/50/200, RSI14, Vol vs TB20, OB, OI for all 11 coins)
     try {
-      const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${encodeURIComponent(ids)}&price_change_percentage=24h,7d,30d`;
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const rows = await resp.json();
-      for (const r of rows) {
-        const sym = idMap[r.id];
-        if (!sym) continue;
-        livePrices[sym] = {
-          price: Number(r.current_price) || 0,
-          change24h: Number(r.price_change_percentage_24h_in_currency ?? r.price_change_percentage_24h ?? 0),
-          change7d: Number(r.price_change_percentage_7d_in_currency ?? 0),
-          change30d: Number(r.price_change_percentage_30d_in_currency ?? 0),
-          source: 'Live CoinGecko',
-        };
-      }
-      const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-      badge.textContent = `Giá trực tiếp • ${nowStr}`;
-      badge.className = 'badge ok';
-    } catch (_) {
-      badge.textContent = 'Giá tham chiếu (24/12/2026)';
-      badge.className = 'badge warn';
-    }
-
-    try {
-      const [gResp, fResp] = await Promise.allSettled([
-        fetch('https://api.coingecko.com/api/v3/global').then((r) => (r.ok ? r.json() : null)),
-        fetch('https://api.alternative.me/fng/?limit=1').then((r) => (r.ok ? r.json() : null)),
-      ]);
-      if (gResp.status === 'fulfilled' && gResp.value?.data) {
-        macro.btcDominance = gResp.value.data.market_cap_percentage?.btc ?? null;
-        macro.totalMcapUsd = gResp.value.data.total_market_cap?.usd ?? null;
-      }
-      if (fResp.status === 'fulfilled' && fResp.value?.data?.[0]) {
-        macro.fngValue = Number(fResp.value.data[0].value);
-        macro.fngClass = fResp.value.data[0].value_classification;
-        $('fng-badge').textContent = `Fear & Greed: ${macro.fngValue}/100 (${macro.fngClass})`;
+      const sResp = await fetch(`./data/market_snapshot.json?t=${Date.now()}`);
+      if (sResp.ok) {
+        marketSnapshot = await sResp.json();
+        if (marketSnapshot.macro) macro = { ...macro, ...marketSnapshot.macro };
       }
     } catch (_) {}
+
+    // 2. Overlay real-time Hyperliquid prices, 24h volume, OI & funding directly from browser (CORS: *)
+    try {
+      const hlResp = await fetch('https://api.hyperliquid.xyz/info', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'metaAndAssetCtxs' }),
+      });
+      if (hlResp.ok) {
+        const [meta, ctxs] = await hlResp.json();
+        meta.universe.forEach((u, i) => {
+          const c = ctxs[i];
+          const px = Number(c.markPx || 0);
+          const prev = Number(c.prevDayPx || px);
+          if (px > 0) {
+            liveData[u.name] = {
+              price: px,
+              change24h: prev ? ((px - prev) / prev) * 100 : 0,
+              vol24hUsd: Number(c.dayNtlVlm || 0),
+              oiUsd: Number(c.openInterest || 0) * px,
+              fundingRatePct: Number(c.funding || 0) * 8 * 100,
+              source: 'Live Hyperliquid',
+            };
+          }
+        });
+      }
+    } catch (_) {}
+
+    // 3. Refresh RAY (and any missing) from CoinGecko simple price + Fear & Greed
+    try {
+      const cgResp = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=raydium,bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true');
+      if (cgResp.ok) {
+        const d = await cgResp.json();
+        if (d.raydium?.usd) {
+          liveData.RAY = {
+            ...(liveData.RAY || {}),
+            price: Number(d.raydium.usd),
+            change24h: Number(d.raydium.usd_24h_change || 0),
+            source: 'Live CoinGecko',
+          };
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const fResp = await fetch('https://api.alternative.me/fng/?limit=1');
+      if (fResp.ok) {
+        const f = await fResp.json();
+        if (f.data?.[0]) {
+          macro.fngValue = Number(f.data[0].value);
+          macro.fngClass = f.data[0].value_classification;
+        }
+      }
+    } catch (_) {}
+
+    const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    badge.textContent = `Trực tiếp • ${nowStr}`;
+    badge.className = 'badge ok';
+    if (macro.fngValue !== null) {
+      $('fng-badge').textContent = `Fear & Greed: ${macro.fngValue}/100 (${macro.fngClass})`;
+    }
+    if (marketSnapshot?.updatedAt) {
+      const snapTime = new Date(marketSnapshot.updatedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+      $('tech-updated-note').textContent = `EMA/OB/OI nền OKX cập nhật ${snapTime} • Giá & Funding làm mới trực tiếp từ Hyperliquid/CoinGecko`;
+    }
 
     renderAll();
   }
@@ -153,22 +224,20 @@
     $('capital-input').value = state.capitalVnd;
     $('fx-input').value = state.fx;
     $('capital-usd-label').textContent = `≈ ${fmtUsd(state.capitalVnd / state.fx)}`;
-
     $('btn-mode-4060').setAttribute('aria-pressed', String(state.mode === '4060'));
     $('btn-mode-9alt').setAttribute('aria-pressed', String(state.mode === '9alt'));
 
-    const btcP = getPriceObj(baseConfig.assets[0]).price;
+    const btcM = getAssetMarket(baseConfig.assets[0]);
     const ath = baseConfig.meta.btcAthUsd || 126080;
-    const dd = (1 - btcP / ath) * 100;
-    $('btc-cycle-banner').textContent = `BTC hiện tại: ${fmtUsd(btcP)} • Cách ATH $126,080: -${dd.toFixed(1)}%`;
+    const dd = (1 - btcM.price / ath) * 100;
+    $('btc-cycle-banner').textContent = `BTC: ${fmtUsd(btcM.price)} • Cách ATH $126,080: -${dd.toFixed(1)}%`;
 
-    let totalCostVnd = 0;
-    let totalValVnd = 0;
+    let totalCostVnd = 0, totalValVnd = 0;
     for (const a of baseConfig.assets) {
       const h = holdings[a.symbol];
       if (h.qty > 0 && h.avgEntryUsd > 0) {
         totalCostVnd += h.qty * h.avgEntryUsd * state.fx;
-        totalValVnd += h.qty * getPriceObj(a).price * state.fx;
+        totalValVnd += h.qty * getAssetMarket(a).price * state.fx;
       }
     }
     $('header-real-summary').textContent = `${fmtTrieu(totalCostVnd)} / ${fmtTrieu(state.capitalVnd)} VND`;
@@ -181,28 +250,97 @@
     }
   }
 
+  function renderTechTable() {
+    const filter = state.techFilter || 'all';
+    const rows = baseConfig.assets.filter((a) => {
+      const m = getAssetMarket(a);
+      if (filter === 'buy') return m.zoneEval.status !== 'wait';
+      if (filter === 'wait') return m.zoneEval.status === 'wait';
+      if (filter === 'alts') return a.tier !== 'Core';
+      return true;
+    });
+
+    $('tech-tbody').innerHTML = rows.map((a) => {
+      const m = getAssetMarket(a);
+      const z = m.zoneEval;
+      const volRatio = m.volRatio20d ? `${m.volRatio20d.toFixed(2)}x TB20` : '--';
+      const volCls = m.volRatio20d >= 1.5 ? 'text-success' : (m.volRatio20d && m.volRatio20d < 0.75 ? 'text-warning' : 'muted');
+
+      const ob = m.ob;
+      const bidPct = ob ? ob.bidPct : 50;
+      const askPct = ob ? ob.askPct : 50;
+      const obHtml = ob
+        ? `<div class="tech-stack">
+             <div>Mua <strong class="text-success">${bidPct.toFixed(0)}%</strong> / Bán <span class="text-danger">${askPct.toFixed(0)}%</span></div>
+             <div class="ob-bar"><div class="ob-bid" style="width:${bidPct}%"></div><div class="ob-ask" style="width:${askPct}%"></div></div>
+             <div class="muted mono">Tường: ${fmtUsd(ob.buyWall)} / ${fmtUsd(ob.sellWall)}</div>
+           </div>`
+        : '<span class="muted">--</span>';
+
+      const fundStr = m.fundingRatePct !== null && m.fundingRatePct !== undefined
+        ? `${m.fundingRatePct >= 0 ? '+' : ''}${m.fundingRatePct.toFixed(4)}%`
+        : '--';
+
+      return `
+        <tr>
+          <th>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span>${a.symbol}</span>
+              <span class="badge">${a.tier}</span>
+            </div>
+            <div class="mono" style="margin-top:2px;">${fmtUsd(m.price)} <span class="${m.change24h >= 0 ? 'text-success' : 'text-danger'}">${fmtPct(m.change24h)}</span></div>
+          </th>
+          <td data-label="EMA & RSI">
+            <div class="tech-stack mono">
+              <div>20: <strong>${fmtUsd(m.ema20)}</strong> • 50: <strong>${fmtUsd(m.ema50)}</strong></div>
+              <div>200: <strong>${fmtUsd(m.ema200)}</strong>${m.rsi14 ? ` • RSI: <strong>${m.rsi14.toFixed(0)}</strong>` : ''}</div>
+            </div>
+          </td>
+          <td data-label="Vol & OI">
+            <div class="tech-stack mono">
+              <div>Vol: <strong>${fmtCompactUsd(m.vol24hUsd)}</strong> <span class="${volCls}">(${volRatio})</span></div>
+              <div>OI: <strong>${fmtCompactUsd(m.oiUsd)}</strong> • Fund: ${fundStr}</div>
+            </div>
+          </td>
+          <td data-label="Order Book (OB)">${obHtml}</td>
+          <td data-label="Xu hướng">
+            <div class="tech-stack">
+              <div>${m.trend?.label || 'Đang cập nhật'}</div>
+              <div class="muted">${a.watchNote}</div>
+            </div>
+          </td>
+          <td data-label="Vùng Mua / Chờ">
+            <div class="tech-stack">
+              <div><span class="badge ${z.cls}">${z.badge}</span></div>
+              <div>Mua: <strong class="mono">${z.buyText}</strong></div>
+              <div class="muted">${z.waitText}</div>
+            </div>
+          </td>
+          <td data-label="Hành động" class="center">
+            <button type="button" class="primary" data-qb-open="${a.symbol}">🛒 Mua</button>
+          </td>
+        </tr>`;
+    }).join('');
+
+    $('tech-tbody').querySelectorAll('button[data-qb-open]').forEach((btn) => {
+      btn.addEventListener('click', () => openQuickBuy(btn.getAttribute('data-qb-open')));
+    });
+  }
+
   function renderPortfolio(holdings) {
     const sumW = baseConfig.assets.reduce((s, a) => s + getWeight(a), 0);
     const sumBadge = $('weight-sum-badge');
     sumBadge.textContent = `Tổng: ${sumW}%`;
     sumBadge.className = sumW === 100 ? 'badge ok mono' : 'badge err mono';
 
-    // Risk Alerts
     const alerts = [];
     const wMap = Object.fromEntries(baseConfig.assets.map((a) => [a.symbol, getWeight(a)]));
-    if (sumW !== 100) alerts.push({ cls: 'err', text: `Tổng tỷ trọng đang là ${sumW}% — hãy điều chỉnh về đúng 100%.` });
-    if ((wMap.BTC || 0) + (wMap.ETH || 0) === 0) {
-      alerts.push({ cls: 'warn', text: 'Chế độ 100% 9 Altcoin (0% BTC/ETH): biên độ lãi tiềm năng cao hơn nhưng mức sụt giảm tối đa có thể đạt -70% đến -85%.' });
-    }
-    if ((wMap.SOL || 0) + (wMap.RAY || 0) > 20) {
-      alerts.push({ cls: 'warn', text: `Phơi nhiễm hệ Solana (SOL + RAY = ${(wMap.SOL || 0) + (wMap.RAY || 0)}%) vượt 20% — chú ý rủi ro tương quan.` });
-    }
-    if ((wMap.ZEC || 0) > 5) {
-      alerts.push({ cls: 'err', text: `ZEC chiếm ${wMap.ZEC}% (> 5% trần khuyến nghị). ZEC thuộc nhóm Privacy Coin có rủi ro hạn chế niêm yết tại VN và định giá cao.` });
-    }
+    if (sumW !== 100) alerts.push({ cls: 'err', text: `Tổng tỷ trọng đang là ${sumW}% — hãy chỉnh về đúng 100%.` });
+    if ((wMap.BTC || 0) + (wMap.ETH || 0) === 0) alerts.push({ cls: 'warn', text: 'Chế độ 100% 9 Altcoin (0% BTC/ETH): biến động rất lớn, drawdown có thể -70% đến -85%.' });
+    if ((wMap.SOL || 0) + (wMap.RAY || 0) > 20) alerts.push({ cls: 'warn', text: `Tổng hệ Solana (SOL + RAY = ${(wMap.SOL || 0) + (wMap.RAY || 0)}%) vượt 20% — lưu ý tương quan.` });
+    if ((wMap.ZEC || 0) > 5) alerts.push({ cls: 'err', text: `ZEC chiếm ${wMap.ZEC}% (> 5% trần khuyến nghị). Rủi ro định giá nóng & hạn chế Privacy Coin tại VN.` });
     $('risk-alerts').innerHTML = alerts.map((al) => `<div class="alert-box ${al.cls}">${al.text}</div>`).join('');
 
-    // Donut SVG
     const tiers = [
       { label: 'Core (BTC, ETH)', pct: baseConfig.assets.filter((a) => a.tier === 'Core').reduce((s, a) => s + getWeight(a), 0), color: 'var(--chart-1)' },
       { label: 'Large-Cap (SOL, LINK, HYPE, XRP)', pct: baseConfig.assets.filter((a) => a.tier === 'Large-Cap').reduce((s, a) => s + getWeight(a), 0), color: 'var(--chart-2)' },
@@ -230,54 +368,45 @@
         <strong class="mono">${t.pct}%</strong>
       </div>`).join('');
 
-    // Table
     $('portfolio-tbody').innerHTML = baseConfig.assets.map((a) => {
       const w = getWeight(a);
-      const po = getPriceObj(a);
+      const m = getAssetMarket(a);
       const budgetVnd = state.capitalVnd * (w / 100);
       const h = holdings[a.symbol];
-      const zone = classifyZone(po.price, a.buyZones);
-      let holdStr = '<span class="muted">0</span>';
-      if (h.qty > 0 && h.avgEntryUsd > 0) {
-        const pnlPct = ((po.price - h.avgEntryUsd) / h.avgEntryUsd) * 100;
-        holdStr = `<div class="mono">${h.qty.toLocaleString('en-US', { maximumFractionDigits: 4 })}</div><div class="${pnlPct >= 0 ? 'text-success' : 'text-danger'} mono">${fmtPct(pnlPct)}</div>`;
-      }
+      const pnlPct = h.qty > 0 && h.avgEntryUsd > 0 ? ((m.price - h.avgEntryUsd) / h.avgEntryUsd) * 100 : null;
       return `
         <tr class="${w === 0 ? 'row-muted' : ''}">
-          <th>
-            <div>${a.symbol}</div>
-            <div class="muted" style="font-weight:400;font-size:0.74rem;">${a.name}</div>
-          </th>
+          <th><div>${a.symbol}</div><div class="muted" style="font-weight:400;font-size:0.74rem;">${a.name}</div></th>
           <td data-label="Tầng"><span class="badge">${a.tier}</span></td>
-          <td data-label="Giá trực tiếp" class="num mono">${fmtUsd(po.price)}</td>
-          <td data-label="24h" class="num mono ${po.change24h >= 0 ? 'text-success' : 'text-danger'}">${fmtPct(po.change24h)}</td>
+          <td data-label="Giá" class="num mono">${fmtUsd(m.price)}</td>
           <td data-label="% Mục tiêu" class="center">
             <input type="number" min="0" max="100" step="1" value="${w}" data-weight-sym="${a.symbol}" class="mono" style="width:64px;text-align:center;" aria-label="Tỷ trọng ${a.symbol}" />
           </td>
-          <td data-label="Ngân sách (VND)" class="num mono">${fmtTrieu(budgetVnd)}</td>
-          <td data-label="Đang giữ / PnL" class="num">${holdStr}</td>
-          <td data-label="Tín hiệu vùng giá"><span class="badge ${zone.cls}">${zone.text}</span></td>
+          <td data-label="Ngân sách" class="num mono">${fmtTrieu(budgetVnd)}</td>
+          <td data-label="Đã mua / Vốn TB" class="num mono">${h.qty > 0 ? `${h.qty.toLocaleString('en-US', { maximumFractionDigits: 4 })}<div class="muted">${fmtUsd(h.avgEntryUsd)}</div>` : '<span class="muted">0</span>'}</td>
+          <td data-label="PnL" class="num mono ${pnlPct === null ? 'muted' : (pnlPct >= 0 ? 'text-success' : 'text-danger')}">${pnlPct === null ? '--' : fmtPct(pnlPct)}</td>
+          <td data-label="Mua" class="center"><button type="button" data-qb-open="${a.symbol}">+ Mua</button></td>
         </tr>`;
     }).join('');
 
     $('portfolio-tbody').querySelectorAll('input[data-weight-sym]').forEach((inp) => {
       inp.addEventListener('change', (e) => {
-        const sym = e.target.getAttribute('data-weight-sym');
-        state.weights[sym] = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+        state.weights[e.target.getAttribute('data-weight-sym')] = Math.max(0, Math.min(100, Number(e.target.value) || 0));
         saveState();
         renderAll();
       });
     });
+    $('portfolio-tbody').querySelectorAll('button[data-qb-open]').forEach((btn) => {
+      btn.addEventListener('click', () => openQuickBuy(btn.getAttribute('data-qb-open')));
+    });
   }
 
   function renderVA() {
-    const btcP = getPriceObj(baseConfig.assets[0]).price;
+    const btcP = getAssetMarket(baseConfig.assets[0]).price;
     const samplePrices = [46500, 40000, 34000, 28000, 45000];
     let activeZoneText = 'Ngoài vùng mua 2027 (> $48k)';
     for (const t of baseConfig.tranches) {
-      if (t.btcMin !== null && t.btcMax !== null && btcP >= t.btcMin && btcP <= t.btcMax) {
-        activeZoneText = `${t.name} (${t.pct}% vốn)`;
-      }
+      if (t.btcMin !== null && t.btcMax !== null && btcP >= t.btcMin && btcP <= t.btcMax) activeZoneText = `${t.name} (${t.pct}% vốn)`;
     }
     if (btcP < 30000) activeZoneText = 'Đợt 4 — Capitulation (< $30k)';
     $('va-live-zone').textContent = activeZoneText;
@@ -292,9 +421,8 @@
       }
     });
     const disbursed = state.capitalVnd * (actPct / 100);
-    const dry = Math.max(0, state.capitalVnd - disbursed);
     $('va-disbursed-vnd').textContent = `${fmtTrieu(disbursed)} VND (${actPct}%)`;
-    $('va-dry-vnd').textContent = `${fmtTrieu(dry)} VND (${Math.max(0, 100 - actPct)}%)`;
+    $('va-dry-vnd').textContent = `${fmtTrieu(Math.max(0, state.capitalVnd - disbursed))} VND (${Math.max(0, 100 - actPct)}%)`;
     $('va-avg-btc').textContent = btcQtySum > 0 ? fmtUsd(btcUsdSum / btcQtySum) : 'Chưa chọn đợt';
 
     $('va-tbody').innerHTML = baseConfig.tranches.map((t, idx) => {
@@ -315,8 +443,7 @@
 
     $('va-tbody').querySelectorAll('input[data-va-idx]').forEach((cb) => {
       cb.addEventListener('change', (e) => {
-        const i = Number(e.target.getAttribute('data-va-idx'));
-        state.tranchesActive[i] = e.target.checked;
+        state.tranchesActive[Number(e.target.getAttribute('data-va-idx'))] = e.target.checked;
         saveState();
         renderVA();
       });
@@ -326,30 +453,27 @@
   function renderLedger() {
     const tbody = $('ledger-tbody');
     if (!state.trades.length) {
-      tbody.innerHTML = '<tr><td colspan="9" class="center muted" style="padding:20px;">Chưa có lệnh giao dịch nào. Hãy nhập lệnh mua đầu tiên ở biểu mẫu phía trên.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="center muted" style="padding:20px;">Chưa có lệnh nào. Bấm "🛒 Nhập lệnh mua nhanh" hoặc nhập ở biểu mẫu phía trên.</td></tr>';
       return;
     }
     tbody.innerHTML = state.trades.map((t, idx) => {
       const usd = t.price * t.qty;
-      const vnd = usd * state.fx;
       return `
         <tr>
           <th class="mono">${t.date}</th>
           <td data-label="Mã"><strong>${t.symbol}</strong></td>
           <td data-label="Loại"><span class="badge ${t.side === 'BUY' ? 'ok' : 'warn'}">${t.side === 'BUY' ? 'MUA' : 'BÁN'}</span></td>
-          <td data-label="Giá (USD)" class="num mono">${fmtUsd(t.price)}</td>
+          <td data-label="Giá khớp" class="num mono">${fmtUsd(t.price)}</td>
           <td data-label="Số lượng" class="num mono">${t.qty.toLocaleString('en-US', { maximumFractionDigits: 6 })}</td>
           <td data-label="USD" class="num mono">${fmtUsd(usd)}</td>
-          <td data-label="VND" class="num mono">${fmtTrieu(vnd)}</td>
+          <td data-label="VND" class="num mono">${fmtTrieu(usd * state.fx)}</td>
           <td data-label="Ghi chú" class="muted">${t.note || '—'}</td>
           <td data-label="Xóa" class="center"><button type="button" class="danger-btn" data-del-trade="${idx}" style="padding:3px 8px;">✕</button></td>
         </tr>`;
     }).join('');
-
     tbody.querySelectorAll('button[data-del-trade]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        const i = Number(e.target.getAttribute('data-del-trade'));
-        state.trades.splice(i, 1);
+      btn.addEventListener('click', () => {
+        state.trades.splice(Number(btn.getAttribute('data-del-trade')), 1);
         saveState();
         renderAll();
       });
@@ -361,10 +485,9 @@
     const wLarge = baseConfig.assets.filter((a) => a.tier === 'Large-Cap').reduce((s, a) => s + getWeight(a), 0) / 100;
     const wMid = baseConfig.assets.filter((a) => a.tier === 'Mid-Cap').reduce((s, a) => s + getWeight(a), 0) / 100;
     const f = failPct / 100;
-    const cVal = state.capitalVnd * wCore * coreM;
-    const lVal = state.capitalVnd * wLarge * ((1 - f * 0.5) * largeM + (f * 0.5) * 0.15);
-    const mVal = state.capitalVnd * wMid * ((1 - f) * midM + f * 0.15);
-    return cVal + lVal + mVal;
+    return state.capitalVnd * wCore * coreM
+      + state.capitalVnd * wLarge * ((1 - f * 0.5) * largeM + (f * 0.5) * 0.15)
+      + state.capitalVnd * wMid * ((1 - f) * midM + f * 0.15);
   }
 
   function renderSimAndTP(holdings) {
@@ -388,11 +511,9 @@
     $('sim-mult').textContent = `${state.capitalVnd > 0 ? (finalVnd / state.capitalVnd).toFixed(2) : '0.00'}x`;
     $('sim-dd-vnd').textContent = `${fmtTrieu(dd)} (${state.capitalVnd > 0 ? ((dd / state.capitalVnd) * 100).toFixed(0) : 0}%)`;
 
-    // Take-profit ladder
     const target = $('tp-target').value;
     const isCore = target === 'CORE_ALL' || target === 'BTC' || target === 'ETH';
-    let basisVnd = 0;
-    let basePriceUsd = null;
+    let basisVnd = 0, basePriceUsd = null;
     if (target === 'ALT_ALL') {
       basisVnd = state.capitalVnd * (baseConfig.assets.filter((a) => a.tier !== 'Core').reduce((s, a) => s + getWeight(a), 0) / 100);
     } else if (target === 'CORE_ALL') {
@@ -402,10 +523,9 @@
       if (asset) {
         basisVnd = state.capitalVnd * (getWeight(asset) / 100);
         const h = holdings[asset.symbol];
-        basePriceUsd = h.avgEntryUsd > 0 ? h.avgEntryUsd : getPriceObj(asset).price;
+        basePriceUsd = h.avgEntryUsd > 0 ? h.avgEntryUsd : getAssetMarket(asset).price;
       }
     }
-
     const mults = isCore ? [2, 3, 4, 5.5, 7] : [2, 4, 7, 12, 18];
     const sells = isCore ? [15, 25, 30, 20, 10] : [25, 25, 20, 20, 10];
     const names = isCore
@@ -432,65 +552,91 @@
   function renderTelegramPreview(holdings) {
     const type = state.previewType;
     const nowStr = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-    const btc = getPriceObj(baseConfig.assets[0]);
-    const eth = getPriceObj(baseConfig.assets[1]);
-    const dd = (1 - btc.price / (baseConfig.meta.btcAthUsd || 126080)) * 100;
-    const title = type === 'daily'
-      ? '📊 BÁO CÁO CRYPTO HẰNG NGÀY (08:00 ICT)'
-      : type === 'weekly'
-        ? '📈 BÁO CÁO TỔNG KẾT CRYPTO TUẦN (08:30 CN)'
-        : '🗓️ BÁO CÁO CHU KỲ & PHÁP LÝ THÁNG (09:00 MÙNG 1)';
-
     const lines = [
-      title,
+      type === 'daily'
+        ? '📊 BÁO CÁO KỸ THUẬT & DÒNG TIỀN CRYPTO HẰNG NGÀY'
+        : type === 'weekly'
+          ? '📈 BÁO CÁO PHÂN TÍCH CRYPTO TUẦN (EMA • VOL • OB • OI)'
+          : '🗓️ BÁO CÁO CHU KỲ, KỸ THUẬT & PHÁP LÝ THÁNG',
       `🕒 ${nowStr} | Chế độ: ${state.mode === '4060' ? '40/60 Chuẩn' : '100% 9 Altcoin'}`,
       '',
-      '1. TỔNG QUAN THỊ TRƯỜNG',
-      `• BTC: ${fmtUsd(btc.price)} (${fmtPct(btc.change24h)} 24h) | Cách ATH: -${dd.toFixed(1)}%`,
-      `• ETH: ${fmtUsd(eth.price)} (${fmtPct(eth.change24h)} 24h | ETH/BTC: ${(eth.price / Math.max(1, btc.price)).toFixed(5)})`,
     ];
-    if (macro.fngValue !== null) lines.push(`• Fear & Greed: ${macro.fngValue}/100 (${macro.fngClass})`);
-
-    lines.push('', '2. BẢNG GIÁ 9 ALTCOIN TRỌNG TÂM');
-    const zonesHit = [];
     for (const a of baseConfig.assets) {
-      const po = getPriceObj(a);
-      const z = classifyZone(po.price, a.buyZones);
-      if (getWeight(a) > 0 && z.cls) zonesHit.push(`• ${a.symbol} (${fmtUsd(po.price)}): ${z.text}`);
-      if (a.tier !== 'Core') {
-        const ch = type === 'monthly' ? po.change30d : type === 'weekly' ? po.change7d : po.change24h;
-        lines.push(`${ch >= 0 ? '🟢' : '🔻'} ${a.symbol.padEnd(4)} : ${fmtUsd(po.price)} (${fmtPct(ch)})`);
-      }
+      const m = getAssetMarket(a);
+      const obTxt = m.ob ? `OB Mua ${m.ob.bidPct.toFixed(0)}% / Bán ${m.ob.askPct.toFixed(0)}%` : 'OB --';
+      lines.push(
+        `${m.change24h >= 0 ? '🟢' : '🔻'} ${a.symbol}: ${fmtUsd(m.price)} (${fmtPct(m.change24h)}) | EMA20 ${fmtUsd(m.ema20)} / 50 ${fmtUsd(m.ema50)} / 200 ${fmtUsd(m.ema200)}`,
+        `   • Vol: ${fmtCompactUsd(m.vol24hUsd)} | OI: ${fmtCompactUsd(m.oiUsd)} | ${obTxt}`,
+        `   • ${m.trend?.label || '--'} | ${m.zoneEval.badge} (Mua: ${m.zoneEval.buyText} | ${m.zoneEval.waitText})`
+      );
     }
-
-    lines.push('', '3. TÍN HIỆU VÙNG GIẢI NGÂN');
-    lines.push(...(zonesHit.length ? zonesHit : ['• Chưa có mã nào trong vùng mua chiết khấu.']));
-
-    const heldSyms = baseConfig.assets.filter((a) => holdings[a.symbol].qty > 0);
-    if (heldSyms.length) {
+    const held = baseConfig.assets.filter((a) => holdings[a.symbol].qty > 0);
+    if (held.length) {
       let cost = 0, val = 0;
-      heldSyms.forEach((a) => {
+      held.forEach((a) => {
         cost += holdings[a.symbol].qty * holdings[a.symbol].avgEntryUsd * state.fx;
-        val += holdings[a.symbol].qty * getPriceObj(a).price * state.fx;
+        val += holdings[a.symbol].qty * getAssetMarket(a).price * state.fx;
       });
-      lines.push('', '4. DANH MỤC THỰC TẾ CỦA BẠN');
-      lines.push(`• Vốn mua: ${fmtTrieu(cost)} → Hiện tại: ${fmtTrieu(val)} (${fmtPct(cost > 0 ? (val - cost) / cost * 100 : 0)})`);
+      lines.push('', `💼 Danh mục thật: Vốn ${fmtTrieu(cost)} → Hiện tại ${fmtTrieu(val)} (${fmtPct(cost > 0 ? (val - cost) / cost * 100 : 0)})`);
     }
-
-    if (type === 'monthly') {
-      lines.push('', '🏛️ RÀ SOÁT PHÁP LÝ VN: Kiểm tra mốc cấp phép sàn nội địa đầu tiên (hạn 6 tháng theo NQ 05/2025 & NĐ 284/2026) và hạn Time-Fallback 30/09/2027.');
-    }
-
     $('telegram-preview').textContent = lines.join('\n');
+  }
+
+  /* ---------- Quick-Buy Native Modal Dialog ---------- */
+  function updateQuickBuyCalc() {
+    const sym = $('qb-symbol').value;
+    const asset = baseConfig.assets.find((a) => a.symbol === sym);
+    if (!asset) return;
+    const m = getAssetMarket(asset);
+    const z = m.zoneEval;
+    const banner = $('qb-zone-banner');
+    banner.className = `alert-box ${z.cls === 'err' ? 'err' : (z.cls === 'warn' || z.cls === '' ? 'warn' : '')}`;
+    banner.innerHTML = `<strong>${z.badge}</strong> — Mua: <code>${z.buyText}</code> | ${z.waitText} <br/><span class="muted">${m.trend?.label || ''}</span>`;
+
+    const cur = $('qb-currency').value;
+    const amt = Math.max(0, Number($('qb-amount').value) || 0);
+    const px = Math.max(0, Number($('qb-price').value) || 0);
+    const usd = cur === 'VND' ? amt / state.fx : amt;
+    const vnd = cur === 'VND' ? amt : amt * state.fx;
+    const qty = px > 0 ? usd / px : 0;
+
+    $('qb-calc-qty').textContent = `${qty.toLocaleString('en-US', { maximumFractionDigits: qty < 1 ? 6 : 4 })} ${sym}`;
+    $('qb-calc-conv').textContent = cur === 'VND' ? fmtUsd(usd) : `${fmtTrieu(vnd)} VND`;
+
+    const holdings = computeHoldingsMap();
+    const h = holdings[sym];
+    const newBuyQty = h.buyQty + qty;
+    const newAvg = newBuyQty > 0 ? (h.buyCostUsd + usd) / newBuyQty : 0;
+    $('qb-calc-new-avg').textContent = newAvg > 0 ? fmtUsd(newAvg) : '--';
+
+    const targetBudgetVnd = state.capitalVnd * (getWeight(asset) / 100);
+    const usedVnd = h.netCostUsd * state.fx + vnd;
+    $('qb-calc-budget-pct').textContent = targetBudgetVnd > 0 ? `${((usedVnd / targetBudgetVnd) * 100).toFixed(0)}% (${fmtTrieu(usedVnd)} / ${fmtTrieu(targetBudgetVnd)})` : '0%';
+  }
+
+  function openQuickBuy(symbol, overridePrice) {
+    const dlg = $('quick-buy-dialog');
+    const sym = symbol || 'SOL';
+    const asset = baseConfig.assets.find((a) => a.symbol === sym) || baseConfig.assets[0];
+    $('qb-symbol').value = asset.symbol;
+    $('qb-date').value = new Date().toISOString().slice(0, 10);
+    $('qb-price').value = overridePrice || Number(getAssetMarket(asset).price.toPrecision(6));
+    $('qb-amount').value = '';
+    $('qb-note').value = '';
+    updateQuickBuyCalc();
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function showBuyToast(trade) {
+    lastSavedTrade = trade;
+    const usd = trade.price * trade.qty;
+    $('buy-toast-msg').textContent = `✅ Đã lưu lệnh MUA ${trade.qty.toLocaleString('en-US', { maximumFractionDigits: 5 })} ${trade.symbol} tại ${fmtUsd(trade.price)} (${fmtTrieu(usd * state.fx)} VND).`;
+    $('buy-toast').hidden = false;
   }
 
   function buildPrivateOverrideJson(holdings) {
     return {
-      meta: {
-        mode: state.mode,
-        defaultCapitalVnd: state.capitalVnd,
-        fxVndPerUsd: state.fx,
-      },
+      meta: { mode: state.mode, defaultCapitalVnd: state.capitalVnd, fxVndPerUsd: state.fx },
       assets: baseConfig.assets.map((a) => ({
         symbol: a.symbol,
         weight4060: state.mode === '4060' ? getWeight(a) : a.weight4060,
@@ -505,6 +651,7 @@
     if (!baseConfig) return;
     const holdings = computeHoldingsMap();
     renderHeader(holdings);
+    renderTechTable();
     renderPortfolio(holdings);
     renderVA();
     renderLedger();
@@ -515,7 +662,6 @@
   function setupTabs() {
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-
     function activate(tab) {
       tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
       panels.forEach((p) => {
@@ -526,7 +672,6 @@
       });
       tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-
     tabs.forEach((tab, idx) => {
       tab.addEventListener('click', () => activate(tab));
       tab.addEventListener('keydown', (e) => {
@@ -535,95 +680,173 @@
         else if (e.key === 'ArrowLeft') next = tabs[(idx - 1 + tabs.length) % tabs.length];
         else if (e.key === 'Home') next = tabs[0];
         else if (e.key === 'End') next = tabs[tabs.length - 1];
-        if (next) {
-          e.preventDefault();
-          next.focus();
-          activate(next);
-        }
+        if (next) { e.preventDefault(); next.focus(); activate(next); }
       });
     });
+  }
+
+  function setupDialogFallback() {
+    const dlg = $('quick-buy-dialog');
+    dlg.addEventListener('close', () => { dlg.returnValue = ''; });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let downOut = false;
+      dlg.addEventListener('pointerdown', (e) => { downOut = outside(e); });
+      dlg.addEventListener('pointerup', (e) => { if (downOut && outside(e)) dlg.close(); });
+    }
+  }
+
+  function updateLedgerFormPreview() {
+    const sym = $('t-symbol').value;
+    const cur = $('t-currency').value;
+    const amt = Number($('t-amount').value) || 0;
+    const px = Number($('t-price').value) || 0;
+    if (amt > 0 && px > 0) {
+      const usd = cur === 'VND' ? amt / state.fx : amt;
+      const qty = usd / px;
+      $('ledger-form-preview').textContent = `→ Quy đổi: ${qty.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${sym} (${fmtUsd(usd)} ≈ ${fmtTrieu(usd * state.fx)} VND)`;
+    } else {
+      $('ledger-form-preview').textContent = '';
+    }
   }
 
   async function init() {
     loadSavedState();
     applyTheme();
     setupTabs();
+    setupDialogFallback();
 
     const resp = await fetch('./config/portfolio.json');
     baseConfig = await resp.json();
 
-    // Populate dropdowns
     const symSel = $('t-symbol');
+    const qbSel = $('qb-symbol');
     const tpSel = $('tp-target');
     for (const a of baseConfig.assets) {
       symSel.add(new Option(`${a.symbol} — ${a.name}`, a.symbol));
+      qbSel.add(new Option(`${a.symbol} — ${a.name}`, a.symbol));
       tpSel.add(new Option(`Riêng ${a.symbol}`, a.symbol));
     }
     $('t-date').value = new Date().toISOString().slice(0, 10);
     if (baseConfig.meta.googleSheetsUrl) $('sheets-link').href = baseConfig.meta.googleSheetsUrl;
 
-    // Bind controls
-    $('capital-input').addEventListener('input', (e) => {
-      state.capitalVnd = Math.max(0, Number(e.target.value) || 0);
-      saveState();
-      renderAll();
+    // Top controls
+    $('capital-input').addEventListener('input', (e) => { state.capitalVnd = Math.max(0, Number(e.target.value) || 0); saveState(); renderAll(); });
+    $('fx-input').addEventListener('input', (e) => { state.fx = Math.max(1000, Number(e.target.value) || 25500); saveState(); renderAll(); });
+    document.querySelectorAll('button[data-cap]').forEach((b) => b.addEventListener('click', () => { state.capitalVnd = Number(b.getAttribute('data-cap')); saveState(); renderAll(); }));
+    $('btn-mode-4060').addEventListener('click', () => { state.mode = '4060'; state.weights = {}; saveState(); renderAll(); });
+    $('btn-mode-9alt').addEventListener('click', () => { state.mode = '9alt'; state.weights = {}; saveState(); renderAll(); });
+    $('btn-reset-weights').addEventListener('click', () => { state.weights = {}; saveState(); renderAll(); });
+    $('btn-refresh-prices').addEventListener('click', loadSnapshotAndLive);
+    $('btn-theme-toggle').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveState(); });
+    $('btn-open-quickbuy').addEventListener('click', () => openQuickBuy('SOL'));
+
+    $('tech-filter').value = state.techFilter;
+    $('tech-filter').addEventListener('change', (e) => { state.techFilter = e.target.value; saveState(); renderTechTable(); });
+
+    // Quick-buy dialog listeners
+    $('qb-close-btn').addEventListener('click', () => $('quick-buy-dialog').close());
+    $('qb-cancel-btn').addEventListener('click', () => $('quick-buy-dialog').close());
+    $('qb-symbol').addEventListener('change', () => {
+      const a = baseConfig.assets.find((x) => x.symbol === $('qb-symbol').value);
+      if (a) $('qb-price').value = Number(getAssetMarket(a).price.toPrecision(6));
+      updateQuickBuyCalc();
     });
-    $('fx-input').addEventListener('input', (e) => {
-      state.fx = Math.max(1000, Number(e.target.value) || 25500);
-      saveState();
-      renderAll();
-    });
-    document.querySelectorAll('button[data-cap]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.capitalVnd = Number(b.getAttribute('data-cap'));
-        saveState();
-        renderAll();
+    ['qb-currency', 'qb-amount', 'qb-price'].forEach((id) => $(id).addEventListener('input', updateQuickBuyCalc));
+    document.querySelectorAll('button[data-qb-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-qb-preset');
+        const asset = baseConfig.assets.find((x) => x.symbol === $('qb-symbol').value);
+        const budget = state.capitalVnd * (getWeight(asset) / 100);
+        $('qb-currency').value = 'VND';
+        if (p === 'tranche1') $('qb-amount').value = Math.round(budget * 0.15);
+        else if (p === 'tranche2') $('qb-amount').value = Math.round(budget * 0.20);
+        else if (p === '5m') $('qb-amount').value = 5000000;
+        else if (p === '10m') $('qb-amount').value = 10000000;
+        else if (p === '20m') $('qb-amount').value = 20000000;
+        updateQuickBuyCalc();
       });
     });
-    $('btn-mode-4060').addEventListener('click', () => {
-      state.mode = '4060';
-      state.weights = {};
+
+    $('qb-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = $('qb-symbol').value;
+      const cur = $('qb-currency').value;
+      const amt = Number($('qb-amount').value);
+      const px = Number($('qb-price').value);
+      if (!(amt > 0 && px > 0)) return;
+      const usd = cur === 'VND' ? amt / state.fx : amt;
+      const qty = usd / px;
+      const trade = {
+        date: $('qb-date').value,
+        symbol: sym,
+        side: 'BUY',
+        price: px,
+        qty,
+        note: $('qb-note').value.trim() || 'Mua nhanh',
+      };
+      state.trades.unshift(trade);
       saveState();
+      $('quick-buy-dialog').close();
       renderAll();
-    });
-    $('btn-mode-9alt').addEventListener('click', () => {
-      state.mode = '9alt';
-      state.weights = {};
-      saveState();
-      renderAll();
-    });
-    $('btn-reset-weights').addEventListener('click', () => {
-      state.weights = {};
-      saveState();
-      renderAll();
-    });
-    $('btn-refresh-prices').addEventListener('click', fetchLiveMarket);
-    $('btn-theme-toggle').addEventListener('click', () => {
-      state.theme = state.theme === 'dark' ? 'light' : 'dark';
-      applyTheme();
-      saveState();
+      showBuyToast(trade);
     });
 
-    // Trade form
+    // Toast actions
+    $('btn-toast-close').addEventListener('click', () => { $('buy-toast').hidden = true; });
+    $('btn-toast-copy-sheet').addEventListener('click', async () => {
+      if (!lastSavedTrade) return;
+      const asset = baseConfig.assets.find((a) => a.symbol === lastSavedTrade.symbol);
+      const tsv = [
+        lastSavedTrade.date,
+        lastSavedTrade.symbol,
+        asset?.tier || 'Mid-Cap',
+        lastSavedTrade.side === 'BUY' ? 'MUA' : 'BÁN',
+        lastSavedTrade.price,
+        Number(lastSavedTrade.qty.toFixed(6)),
+      ].join('\t');
+      try {
+        await navigator.clipboard.writeText(tsv);
+        $('buy-toast-msg').textContent = '✅ Đã copy! Mở tab Nhat_Ky_Giao_Dich trên Google Sheets và bấm Ctrl+V vào ô cột A.';
+      } catch (_) {}
+    });
+
+    // Tab 4 ledger form (Amount + Price -> auto qty)
+    $('t-symbol').addEventListener('change', () => {
+      const a = baseConfig.assets.find((x) => x.symbol === $('t-symbol').value);
+      if (a) $('t-price').value = Number(getAssetMarket(a).price.toPrecision(6));
+      updateLedgerFormPreview();
+    });
+    ['t-currency', 't-amount', 't-price'].forEach((id) => $(id).addEventListener('input', updateLedgerFormPreview));
     $('trade-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      state.trades.unshift({
+      const cur = $('t-currency').value;
+      const amt = Number($('t-amount').value);
+      const px = Number($('t-price').value);
+      if (!(amt > 0 && px > 0)) return;
+      const usd = cur === 'VND' ? amt / state.fx : amt;
+      const trade = {
         date: $('t-date').value,
         symbol: $('t-symbol').value,
         side: $('t-side').value,
-        price: Number($('t-price').value),
-        qty: Number($('t-qty').value),
+        price: px,
+        qty: usd / px,
         note: $('t-note').value.trim(),
-      });
-      $('t-price').value = '';
-      $('t-qty').value = '';
+      };
+      state.trades.unshift(trade);
+      $('t-amount').value = '';
       $('t-note').value = '';
+      updateLedgerFormPreview();
       saveState();
       renderAll();
+      showBuyToast(trade);
     });
 
     $('btn-clear-trades').addEventListener('click', () => {
-      if (state.trades.length && confirm('Bạn chắc chắn muốn xóa toàn bộ nhật ký giao dịch lưu trên trình duyệt này?')) {
+      if (state.trades.length && confirm('Xóa toàn bộ nhật ký giao dịch lưu trên trình duyệt này?')) {
         state.trades = [];
         saveState();
         renderAll();
@@ -631,84 +854,68 @@
     });
 
     $('btn-export-csv').addEventListener('click', () => {
-      const header = 'Ngay GD,Ma Coin,Loai lenh,Gia USD,So luong,Thanh tien USD,Thanh tien VND,Ghi chu\n';
+      const header = 'Ngay GD,Ma Coin,Nhom,Loai lenh,Gia USD,So luong,Thanh tien USD,Thanh tien VND,Ghi chu\n';
       const body = state.trades.map((t) => {
+        const a = baseConfig.assets.find((x) => x.symbol === t.symbol);
         const usd = t.price * t.qty;
-        return `${t.date},${t.symbol},${t.side === 'BUY' ? 'MUA' : 'BÁN'},${t.price},${t.qty},${usd.toFixed(2)},${Math.round(usd * state.fx)},"${(t.note || '').replaceAll('"', '""')}"`;
+        return `${t.date},${t.symbol},${a?.tier || ''},${t.side === 'BUY' ? 'MUA' : 'BÁN'},${t.price},${t.qty},${usd.toFixed(2)},${Math.round(usd * state.fx)},"${(t.note || '').replaceAll('"', '""')}"`;
       }).join('\n');
-      const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(new Blob([header + body], { type: 'text/csv;charset=utf-8;' }));
       a.download = `nhat-ky-crypto-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
     });
 
-    // Sim controls
-    ['sim-core', 'sim-large', 'sim-mid', 'sim-fail'].forEach((id) => {
-      $(id).addEventListener('input', () => renderSimAndTP(computeHoldingsMap()));
-    });
+    // Sim & TP
+    ['sim-core', 'sim-large', 'sim-mid', 'sim-fail'].forEach((id) => $(id).addEventListener('input', () => renderSimAndTP(computeHoldingsMap())));
     $('tp-target').addEventListener('change', () => renderSimAndTP(computeHoldingsMap()));
-    const presets = {
-      bear: [0.6, 0.3, 0.2, 30],
-      conservative: [2.5, 4.0, 5.5, 20],
-      base: [3.5, 6.5, 10.0, 15],
-      super: [4.5, 10.5, 16.0, 10],
-    };
-    document.querySelectorAll('button[data-preset]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const [c, l, m, f] = presets[b.getAttribute('data-preset')];
-        $('sim-core').value = c;
-        $('sim-large').value = l;
-        $('sim-mid').value = m;
-        $('sim-fail').value = f;
-        renderSimAndTP(computeHoldingsMap());
-      });
-    });
+    const presets = { bear: [0.6, 0.3, 0.2, 30], conservative: [2.5, 4.0, 5.5, 20], base: [3.5, 6.5, 10.0, 15], super: [4.5, 10.5, 16.0, 10] };
+    document.querySelectorAll('button[data-preset]').forEach((b) => b.addEventListener('click', () => {
+      const [c, l, m, f] = presets[b.getAttribute('data-preset')];
+      $('sim-core').value = c; $('sim-large').value = l; $('sim-mid').value = m; $('sim-fail').value = f;
+      renderSimAndTP(computeHoldingsMap());
+    }));
 
-    // Telegram preview & backup controls
-    document.querySelectorAll('button[data-preview]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.previewType = b.getAttribute('data-preview');
-        document.querySelectorAll('button[data-preview]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        renderTelegramPreview(computeHoldingsMap());
-      });
-    });
-
+    // Telegram preview & backup
+    document.querySelectorAll('button[data-preview]').forEach((b) => b.addEventListener('click', () => {
+      state.previewType = b.getAttribute('data-preview');
+      document.querySelectorAll('button[data-preview]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      renderTelegramPreview(computeHoldingsMap());
+    }));
     $('btn-copy-secret').addEventListener('click', async () => {
       const payload = JSON.stringify(buildPrivateOverrideJson(computeHoldingsMap()));
       try {
         await navigator.clipboard.writeText(payload);
         $('copy-feedback').textContent = '✅ Đã sao chép! Dán vào GitHub Repo -> Settings -> Secrets -> Actions -> PORTFOLIO_OVERRIDE_JSON.';
-      } catch (_) {
-        $('copy-feedback').textContent = payload;
-      }
+      } catch (_) { $('copy-feedback').textContent = payload; }
     });
-
     $('btn-export-backup').addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
       a.download = `crypto-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
     });
-
     $('file-import-backup').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        const parsed = JSON.parse(await file.text());
-        state = { ...state, ...parsed };
-        saveState();
-        applyTheme();
-        renderAll();
-        $('copy-feedback').textContent = '✅ Đã khôi phục dữ liệu sao lưu thành công!';
-      } catch (_) {
-        $('copy-feedback').textContent = '❌ File JSON sao lưu không hợp lệ.';
-      }
+        state = { ...state, ...JSON.parse(await file.text()) };
+        saveState(); applyTheme(); renderAll();
+        $('copy-feedback').textContent = '✅ Khôi phục dữ liệu sao lưu thành công!';
+      } catch (_) { $('copy-feedback').textContent = '❌ File sao lưu không hợp lệ.'; }
     });
 
-    renderAll();
-    fetchLiveMarket();
+    await loadSnapshotAndLive();
+
+    // Handle deep links from Telegram buttons (?buy=SOL&price=61.47 or ?action=buy)
+    const params = new URLSearchParams(window.location.search);
+    const buySym = params.get('buy');
+    const buyPrice = params.get('price');
+    if (buySym) {
+      openQuickBuy(buySym.toUpperCase(), buyPrice ? Number(buyPrice) : undefined);
+    } else if (params.get('action') === 'buy') {
+      openQuickBuy('SOL');
+    }
   }
 
   init();
