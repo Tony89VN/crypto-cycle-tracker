@@ -222,8 +222,31 @@ class TestCryptoReportEngine(unittest.TestCase):
                 a["avgEntryUsd"] = 45000.0
         status = report.compute_portfolio_status(cfg, self.sample_prices)
         self.assertTrue(status["hasHoldings"])
+        self.assertEqual(len(status["heldPositions"]), 2)
+        self.assertGreater(status["totalCostUsd"], 0)
         self.assertTrue(any("SOL" in t and "x2" in t for t in status["tpAlerts"]))
         self.assertTrue(len(status["rebalanceAlerts"]) > 0)
+        blk = report._format_holdings_block(status, section_num=5, monthly=False)
+        self.assertIn("SOL", blk)
+        self.assertIn("BTC", blk)
+        self.assertIn("100", blk)
+        self.assertIn("$25.00", blk)
+
+    def test_holding_block_html_valid(self):
+        cfg = report.load_config()
+        for a in cfg["assets"]:
+            if a["symbol"] == "ETH":
+                a["holdingQty"] = 1.25
+                a["avgEntryUsd"] = 1500.0
+        text = report.build_report("daily", cfg, self.sample_prices, self.sample_macro, self.now)
+        self.assertIn("DANH MỤC THỰC TẾ", text)
+        self.assertIn("ETH", text)
+        self.assertIn("1.25", text)
+        self.assertIn("$1,500", text)
+        self.assertIn("Nhập tiền", text)
+        kb = report.build_telegram_keyboard(cfg, self.sample_prices)
+        all_btns = [btn for row in kb["inline_keyboard"] for btn in row]
+        self.assertTrue(any("Nhập tiền" in b["text"] for b in all_btns))
 
     def test_dedupe_returns_false_without_credentials(self):
         self.assertFalse(report.already_sent_today_on_schedule("daily-report.yml", "", ""))

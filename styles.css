@@ -710,8 +710,40 @@ dialog::backdrop {
 .qb-row-top {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
+.fab-buy {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right, 0px));
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--success) 80%, #000);
+  background: var(--success);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+  cursor: pointer;
+}
+.fab-buy:hover { opacity: 0.94; }
+body:has(dialog[open]) .fab-buy { display: none; }
 .qb-row-amount {
-  grid-template-columns: 98px minmax(0, 1fr);
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: end;
+}
+.qb-cur-toggle {
+  width: 100%;
+  min-height: 38px;
+}
+.qb-cur-toggle button {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 6px;
+  font-weight: 700;
+}
+.alert-box.info {
+  border-color: color-mix(in oklab, var(--brand) 45%, var(--border));
+  background: color-mix(in oklab, var(--brand) 8%, var(--surface-alt));
 }
 .qb-presets-grid {
   display: grid;
@@ -1280,7 +1312,7 @@ details.cycle-sub-details[open] > summary::before {
     scroll-padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
   .app-shell {
-    padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) calc(74px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) calc(122px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
     gap: 12px;
   }
   .card {
@@ -1288,6 +1320,12 @@ details.cycle-sub-details[open] > summary::before {
   }
   footer {
     padding-bottom: 14px;
+  }
+  .fab-buy {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    padding: 11px 16px;
+    font-size: 0.88rem;
   }
   .tablist {
     position: fixed;
@@ -1411,7 +1449,7 @@ details.cycle-sub-details[open] > summary::before {
     grid-template-columns: 1fr;
   }
   .qb-row-amount {
-    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-columns: 108px minmax(0, 1fr);
   }
   .calc-summary {
     grid-template-columns: 1fr;

@@ -589,7 +589,13 @@
       <div class="panel-inner">
         <div class="two-col">
           <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-            <h2 style="margin:0;">Đồng bộ Dữ liệu Mua thật sang Bot Telegram</h2>
+            <h2 style="margin:0;">Cách nhập tiền mua trên Telegram &amp; Đồng bộ GitHub</h2>
+            <div class="alert-box info" style="line-height:1.45;">
+              <strong>Chỗ nhập tiền mua coin trên Telegram:</strong><br />
+              1. Dưới mỗi bản tin: chạm nút <strong>💵 Nhập {COIN}</strong> hoặc <strong>💵 Nhập tiền</strong>.<br />
+              2. Hoặc mở nút <strong>📊 Mở App</strong> (góc trái thanh chat) → bấm nút nổi <strong>💵 Nhập tiền</strong> ở góc dưới phải.<br />
+              <span class="muted">Lưu ý: Bot miễn phí trên GitHub Actions không chạy máy chủ nhận tin nhắn 24/7, nên gõ thẳng chữ như “mua 100$ coin” vào khung chat sẽ không tự ghi lệnh.</span>
+            </div>
             <p class="muted" style="margin:0;">
               Mỗi lần bạn ghi thêm lệnh mua mới trên app này, bấm <strong>Sao chép JSON cho Secret GitHub</strong> và dán vào <code>Settings → Secrets → Actions → PORTFOLIO_OVERRIDE_JSON</code> để các báo cáo Telegram tự tính PnL, cảnh báo tái cân bằng và mốc chốt lời thật mà <strong>không lộ số tiền của bạn ra repo công khai</strong>.
             </p>
@@ -635,10 +641,13 @@
     </footer>
   </main>
 
+  <!-- Always-visible Floating Action Button for fast trade entry on every tab -->
+  <button type="button" id="fab-quickbuy" class="fab-buy" aria-label="Nhập tiền mua coin">💵 Nhập tiền</button>
+
   <!-- Native Accessible Quick-Buy Modal Dialog -->
   <dialog id="quick-buy-dialog" aria-labelledby="quick-buy-title" closedby="any">
     <div class="dialog-head">
-      <h1 id="quick-buy-title">🛒 Ghi lệnh mua nhanh</h1>
+      <h1 id="quick-buy-title">🛒 Nhập tiền mua nhanh</h1>
       <button type="button" id="qb-close-btn" aria-label="Đóng hộp thoại">✕</button>
     </div>
     <form id="qb-form" class="dialog-body">
@@ -661,15 +670,19 @@
 
       <div class="form-grid qb-row-amount">
         <div class="field">
-          <label for="qb-currency">Đơn vị</label>
-          <select id="qb-currency">
+          <label for="qb-currency">Đơn vị tiền</label>
+          <div class="segmented qb-cur-toggle" role="group" aria-label="Chọn nhanh đơn vị tiền">
+            <button type="button" data-qb-cur="VND" aria-pressed="true">VND</button>
+            <button type="button" data-qb-cur="USD" aria-pressed="false">USD</button>
+          </div>
+          <select id="qb-currency" class="visually-hidden" tabindex="-1" aria-hidden="true">
             <option value="VND">VND</option>
             <option value="USD">USD</option>
           </select>
         </div>
         <div class="field">
-          <label for="qb-amount">Số tiền muốn mua</label>
-          <input id="qb-amount" type="number" step="any" min="1" required placeholder="VD: 10000000" class="mono" autofocus />
+          <label for="qb-amount">Số tiền đã / muốn mua</label>
+          <input id="qb-amount" type="number" step="any" min="0.01" required placeholder="VD: 10000000" class="mono" autofocus />
         </div>
       </div>
 
@@ -679,9 +692,9 @@
         <button type="button" data-qb-preset="tranche3">Đợt 3 (25%)</button>
         <button type="button" data-qb-preset="tranche4">Đợt 4 (25%)</button>
         <button type="button" data-qb-preset="tranche5">Đợt 5 (15%)</button>
-        <button type="button" data-qb-preset="5m">5tr</button>
-        <button type="button" data-qb-preset="10m">10tr</button>
-        <button type="button" data-qb-preset="20m">20tr</button>
+        <button type="button" data-qb-preset="5m" id="qb-cash-1">5tr</button>
+        <button type="button" data-qb-preset="10m" id="qb-cash-2">10tr</button>
+        <button type="button" data-qb-preset="20m" id="qb-cash-3">20tr</button>
       </div>
 
       <div class="field">

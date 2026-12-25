@@ -118,14 +118,134 @@
     return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null;
   }
 
+  const CLOUD_KEY = 'crypto_cycle_tma_v1';
+  let cloudSaveTimer = null;
+
+  function sanitizeTradeEntry(t) {
+    if (!t || typeof t !== 'object') return null;
+    const sym = String(t.symbol || '').toUpperCase().trim();
+    const price = Number(t.price);
+    const qty = Number(t.qty);
+    if (!sym || !(price > 0) || !(qty > 0)) return null;
+    const side = t.side === 'SELL' ? 'SELL' : 'BUY';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(t.date || '')) ? String(t.date) : new Date().toISOString().slice(0, 10);
+    return { date, symbol: sym, side, price, qty, note: String(t.note || '').slice(0, 200) };
+  }
+
+  function sanitizeBackupPayload(parsed) {
+    if (!parsed || typeof parsed !== 'object') return null;
+    const out = {};
+    if (Number.isFinite(Number(parsed.capitalVnd)) && Number(parsed.capitalVnd) >= 1000000) {
+      out.capitalVnd = Math.min(50000000000, Math.round(Number(parsed.capitalVnd)));
+    }
+    if (Number.isFinite(Number(parsed.fx)) && Number(parsed.fx) >= 15000 && Number(parsed.fx) <= 50000) {
+      out.fx = Math.round(Number(parsed.fx));
+    }
+    if (parsed.mode === '4060' || parsed.mode === '9alt') out.mode = parsed.mode;
+    if (parsed.theme === 'auto' || parsed.theme === 'light' || parsed.theme === 'dark') out.theme = parsed.theme;
+    if (parsed.customWeights && typeof parsed.customWeights === 'object') {
+      const cw = {};
+      for (const [k, v] of Object.entries(parsed.customWeights)) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n >= 0 && n <= 100) cw[String(k).toUpperCase()] = n;
+      }
+      out.customWeights = cw;
+    }
+    if (Array.isArray(parsed.trades)) {
+      out.trades = parsed.trades.map(sanitizeTradeEntry).filter(Boolean).slice(0, 300);
+    }
+    if (Array.isArray(parsed.tranchesActive) && parsed.tranchesActive.length === 5) {
+      out.tranchesActive = parsed.tranchesActive.map(Boolean);
+    }
+    if (Number.isFinite(Number(parsed.updatedAt)) && Number(parsed.updatedAt) > 0) {
+      out.updatedAt = Number(parsed.updatedAt);
+    }
+    return out;
+  }
+
+  function saveToTelegramCloud() {
+    if (!isTelegramMiniApp || !tg?.CloudStorage?.setItem) return;
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = setTimeout(() => {
+      try {
+        let tradesSlice = Array.isArray(state.trades) ? state.trades.slice(0, 30) : [];
+        let payload = JSON.stringify({
+          capitalVnd: state.capitalVnd,
+          fx: state.fx,
+          mode: state.mode,
+          theme: state.theme,
+          customWeights: state.customWeights,
+          trades: tradesSlice,
+          updatedAt: state.updatedAt || Date.now(),
+        });
+        while (payload.length > 3800 && tradesSlice.length > 0) {
+          tradesSlice = tradesSlice.slice(0, -1);
+          payload = JSON.stringify({
+            capitalVnd: state.capitalVnd,
+            fx: state.fx,
+            mode: state.mode,
+            theme: state.theme,
+            trades: tradesSlice,
+            updatedAt: state.updatedAt || Date.now(),
+          });
+        }
+        if (payload.length <= 4000) {
+          tg.CloudStorage.setItem(CLOUD_KEY, payload, () => {});
+        }
+      } catch (_) {}
+    }, 250);
+  }
+
+  function loadFromTelegramCloud() {
+    return new Promise((resolve) => {
+      if (!isTelegramMiniApp || !tg?.CloudStorage?.getItem) {
+        resolve(false);
+        return;
+      }
+      try {
+        tg.CloudStorage.getItem(CLOUD_KEY, (err, raw) => {
+          if (err || !raw) {
+            resolve(false);
+            return;
+          }
+          try {
+            const clean = sanitizeBackupPayload(JSON.parse(raw));
+            if (!clean) { resolve(false); return; }
+            const localTrades = Array.isArray(state.trades) ? state.trades.length : 0;
+            const cloudTrades = Array.isArray(clean.trades) ? clean.trades.length : 0;
+            const cloudNewer = (clean.updatedAt || 0) > (state.updatedAt || 0);
+            if (cloudNewer || (localTrades === 0 && cloudTrades > 0)) {
+              state = { ...state, ...clean };
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+              resolve(true);
+              return;
+            }
+          } catch (_) {}
+          resolve(false);
+        });
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
   function saveState() {
+    state.updatedAt = Date.now();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+    saveToTelegramCloud();
   }
 
   function loadSavedState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
-      if (raw) state = { ...state, ...JSON.parse(raw) };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          state = { ...state, ...parsed };
+          const clean = sanitizeBackupPayload(parsed);
+          if (clean) state = { ...state, ...clean };
+        }
+      }
     } catch (_) {}
     if (!['conservative', 'base', 'bull'].includes(state.cycleScenario)) state.cycleScenario = 'base';
     if (!['spot', 'blended'].includes(state.cycleEntryBasis)) state.cycleEntryBasis = 'spot';
@@ -1484,17 +1604,38 @@
     qbCopyTimer = setTimeout(clearQbCopyFeedback, 2200);
   }
 
-  function openQuickBuy(symbol, overridePrice) {
+  function syncQbCurrencyUI() {
+    const curEl = $('qb-currency');
+    const cur = curEl ? curEl.value : 'VND';
+    document.querySelectorAll('button[data-qb-cur]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-qb-cur') === cur));
+    });
+    const amtEl = $('qb-amount');
+    if (amtEl) amtEl.placeholder = cur === 'USD' ? 'VD: 100' : 'VD: 10000000';
+    const c1 = $('qb-cash-1');
+    const c2 = $('qb-cash-2');
+    const c3 = $('qb-cash-3');
+    if (c1) c1.textContent = cur === 'USD' ? '$50' : '5tr';
+    if (c2) c2.textContent = cur === 'USD' ? '$100' : '10tr';
+    if (c3) c3.textContent = cur === 'USD' ? '$200' : '20tr';
+  }
+
+  function openQuickBuy(symbol, overridePrice, opts = {}) {
     const dlg = $('quick-buy-dialog');
     const sym = symbol || 'SOL';
     const asset = baseConfig.assets.find((a) => a.symbol === sym) || baseConfig.assets[0];
     $('qb-symbol').value = asset.symbol;
-    $('qb-date').value = new Date().toISOString().slice(0, 10);
+    $('qb-date').value = /^\d{4}-\d{2}-\d{2}$/.test(opts?.date || '') ? opts.date : new Date().toISOString().slice(0, 10);
     const parsedOverride = Number(overridePrice);
     const safeOverride = Number.isFinite(parsedOverride) && parsedOverride > 0 ? parsedOverride : null;
     $('qb-price').value = safeOverride || Number(getAssetMarket(asset).price.toPrecision(6));
-    $('qb-amount').value = '';
-    $('qb-note').value = '';
+    if (opts?.currency === 'USD' || opts?.currency === 'VND') {
+      $('qb-currency').value = opts.currency;
+    }
+    syncQbCurrencyUI();
+    const parsedAmt = Number(opts?.amount);
+    $('qb-amount').value = Number.isFinite(parsedAmt) && parsedAmt > 0 ? String(parsedAmt) : '';
+    $('qb-note').value = typeof opts?.note === 'string' ? opts.note.slice(0, 160) : '';
     clearQbCopyFeedback();
     updateQuickBuyCalc();
     if (!dlg.open) dlg.showModal();
@@ -2826,6 +2967,10 @@
     }, { capture: true });
 
     // Quick-buy dialog listeners
+    $('fab-quickbuy')?.addEventListener('click', () => {
+      tgHapticImpact('light');
+      openQuickBuy(state.cycleSelectedCoin || 'SOL');
+    });
     $('qb-close-btn').addEventListener('click', () => $('quick-buy-dialog').close());
     $('qb-cancel-btn').addEventListener('click', () => $('quick-buy-dialog').close());
     $('qb-symbol').addEventListener('change', () => {
@@ -2833,27 +2978,37 @@
       if (a) $('qb-price').value = Number(getAssetMarket(a).price.toPrecision(6));
       updateQuickBuyCalc();
     });
-    ['qb-currency', 'qb-amount', 'qb-price'].forEach((id) => $(id).addEventListener('input', updateQuickBuyCalc));
+    document.querySelectorAll('button[data-qb-cur]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tgHapticImpact('light');
+        $('qb-currency').value = btn.getAttribute('data-qb-cur');
+        syncQbCurrencyUI();
+        updateQuickBuyCalc();
+      });
+    });
+    $('qb-currency').addEventListener('input', () => { syncQbCurrencyUI(); updateQuickBuyCalc(); });
+    ['qb-amount', 'qb-price'].forEach((id) => $(id).addEventListener('input', updateQuickBuyCalc));
     const fallbackTranchePcts = [15, 20, 25, 25, 15];
     document.querySelectorAll('button[data-qb-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         tgHapticImpact('light');
         const p = btn.getAttribute('data-qb-preset');
+        const cur = $('qb-currency').value;
         const asset = baseConfig.assets.find((x) => x.symbol === $('qb-symbol').value);
-        const budget = asset ? state.capitalVnd * (getWeight(asset) / 100) : 0;
-        $('qb-currency').value = 'VND';
+        const budgetVnd = asset ? state.capitalVnd * (getWeight(asset) / 100) : 0;
         const trancheMatch = /^tranche([1-5])$/.exec(p || '');
         if (trancheMatch) {
           const idx = Number(trancheMatch[1]) - 1;
           const pct = Number(baseConfig?.tranches?.[idx]?.pct) || fallbackTranchePcts[idx];
-          $('qb-amount').value = Math.round(budget * (pct / 100));
+          const valVnd = budgetVnd * (pct / 100);
+          $('qb-amount').value = cur === 'USD' ? (valVnd / state.fx).toFixed(2) : Math.round(valVnd);
           const noteEl = $('qb-note');
           if (noteEl && (!noteEl.value.trim() || /^Đợt [1-5]/.test(noteEl.value.trim()))) {
             noteEl.value = `Đợt ${idx + 1} (${pct}%)`;
           }
-        } else if (p === '5m') $('qb-amount').value = 5000000;
-        else if (p === '10m') $('qb-amount').value = 10000000;
-        else if (p === '20m') $('qb-amount').value = 20000000;
+        } else if (p === '5m') $('qb-amount').value = cur === 'USD' ? 50 : 5000000;
+        else if (p === '10m') $('qb-amount').value = cur === 'USD' ? 100 : 10000000;
+        else if (p === '20m') $('qb-amount').value = cur === 'USD' ? 200 : 20000000;
         updateQuickBuyCalc();
       });
     });
@@ -3051,15 +3206,21 @@
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        state = { ...state, ...JSON.parse(await file.text()) };
+        const clean = sanitizeBackupPayload(JSON.parse(await file.text()));
+        if (!clean) throw new Error('invalid backup');
+        state = { ...state, ...clean };
         saveState(); applyTheme(); renderAll();
         $('copy-feedback').textContent = '✅ Khôi phục dữ liệu sao lưu thành công!';
       } catch (_) { $('copy-feedback').textContent = '❌ File sao lưu không hợp lệ.'; }
     });
 
     await loadSnapshotAndLive();
+    if (await loadFromTelegramCloud()) {
+      applyTheme();
+      renderAll();
+    }
 
-    // Handle deep links (?tab=cycle&coin=HYPE and Telegram ?buy=SOL&price=61.47 or ?action=buy)
+    // Handle deep links (?tab=cycle&coin=HYPE and Telegram ?buy=NEAR&price=2.24&amount=117&cur=USD or ?action=buy)
     const params = new URLSearchParams(window.location.search);
     const tabParam = (params.get('tab') || '').toLowerCase();
     const validTabs = {
@@ -3083,11 +3244,20 @@
 
     const buySym = params.get('buy');
     const buyPrice = params.get('price');
+    const usdParam = params.get('usd');
+    const amtParam = params.get('amount') || usdParam;
+    const curParam = (params.get('cur') || params.get('currency') || (usdParam ? 'USD' : '')).toUpperCase();
+    const prefillOpts = {
+      amount: amtParam ? Number(amtParam) : undefined,
+      currency: curParam === 'USD' || curParam === 'VND' ? curParam : undefined,
+      note: params.get('note') || undefined,
+      date: params.get('date') || undefined,
+    };
     if (buySym) {
       const parsedPx = buyPrice ? Number(buyPrice) : NaN;
-      openQuickBuy(buySym.toUpperCase(), Number.isFinite(parsedPx) && parsedPx > 0 ? parsedPx : undefined);
+      openQuickBuy(buySym.toUpperCase(), Number.isFinite(parsedPx) && parsedPx > 0 ? parsedPx : undefined, prefillOpts);
     } else if (params.get('action') === 'buy') {
-      openQuickBuy('SOL');
+      openQuickBuy('SOL', undefined, prefillOpts);
     }
   }
 

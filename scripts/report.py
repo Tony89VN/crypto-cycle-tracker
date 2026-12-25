@@ -890,6 +890,7 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
     buy_zone_syms: list[tuple[str, float, str]] = []
 
     asset_values: dict[str, float] = {}
+    held_positions: list[dict[str, Any]] = []
     for a in cfg["assets"]:
         sym = a["symbol"]
         w = a["weight4060"] if mode == "4060" else a["weight9Alt"]
@@ -904,11 +905,24 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
                 buy_zone_syms.append((sym, p, z))
 
         if qty > 0 and entry > 0 and p > 0:
-            val_vnd = qty * p * fx
-            cost_vnd = qty * entry * fx
+            val_usd = qty * p
+            cost_usd = qty * entry
+            val_vnd = val_usd * fx
+            cost_vnd = cost_usd * fx
             total_val_vnd += val_vnd
             total_cost_vnd += cost_vnd
             asset_values[sym] = val_vnd
+            held_positions.append({
+                "symbol": sym,
+                "qty": qty,
+                "avgEntryUsd": entry,
+                "price": p,
+                "costUsd": cost_usd,
+                "valUsd": val_usd,
+                "costVnd": cost_vnd,
+                "valVnd": val_vnd,
+                "pnlPct": ((p - entry) / entry * 100.0) if entry > 0 else 0.0,
+            })
             mult = p / entry
             for m, sell_p in zip(a["tpMultiples"], a["tpSellPcts"]):
                 if mult >= m:
@@ -933,8 +947,11 @@ def compute_portfolio_status(cfg: dict[str, Any], prices: dict[str, dict[str, An
         "hasHoldings": total_val_vnd > 0,
         "totalCostVnd": total_cost_vnd,
         "totalValVnd": total_val_vnd,
+        "totalCostUsd": total_cost_vnd / fx if fx > 0 else 0.0,
+        "totalValUsd": total_val_vnd / fx if fx > 0 else 0.0,
         "pnlVnd": total_val_vnd - total_cost_vnd,
         "pnlPct": ((total_val_vnd - total_cost_vnd) / total_cost_vnd * 100.0) if total_cost_vnd > 0 else 0.0,
+        "heldPositions": held_positions,
         "buyZoneSyms": buy_zone_syms,
         "zoneHits": [f"• <b>{s}</b> ({fmt_usd(pr)}): {zl}" for s, pr, zl in buy_zone_syms],
         "tpAlerts": tp_alerts,
@@ -1034,10 +1051,19 @@ def _format_btc_ath_line(btc_p: float | None, btc_ath: float) -> str:
 def _format_holdings_block(port: dict[str, Any], section_num: int, monthly: bool = False) -> str | None:
     if port["hasHoldings"]:
         title = f"{section_num}. 💼 DANH MỤC THỰC TẾ &amp; TÁI CÂN BẰNG" if monthly else f"{section_num}. 💼 DANH MỤC THỰC TẾ"
+        cost_usd = port.get("totalCostUsd", 0.0)
+        usd_tag = f" (<code>{fmt_usd(cost_usd)}</code>)" if cost_usd > 0 else ""
         lines = [
             f"<b>{title}</b>",
-            f"• Vốn: <b>{fmt_vnd_trieu(port['totalCostVnd'])}</b> → Hiện tại: <b>{fmt_vnd_trieu(port['totalValVnd'])}</b> (<b>{fmt_pct(port['pnlPct'])}</b>)",
+            f"• Vốn: <b>{fmt_vnd_trieu(port['totalCostVnd'])}</b>{usd_tag} → Hiện tại: <b>{fmt_vnd_trieu(port['totalValVnd'])}</b> (<b>{fmt_pct(port['pnlPct'])}</b>)",
         ]
+        for pos in port.get("heldPositions", [])[:6]:
+            q_str = f"{pos['qty']:.4f}".rstrip("0").rstrip(".") if pos["qty"] >= 1 else f"{pos['qty']:.6f}".rstrip("0").rstrip(".")
+            lines.append(
+                f"  · <b>{esc_html(pos['symbol'])}</b>: <code>{q_str}</code> @ <code>{fmt_usd(pos['avgEntryUsd'])}</code> → <code>{fmt_usd(pos['price'])}</code> (<b>{fmt_pct(pos['pnlPct'])}</b>)"
+            )
+        if len(port.get("heldPositions", [])) > 6:
+            lines.append(f"  · <i>+{len(port['heldPositions']) - 6} mã khác trong Mini App</i>")
         if port["tpAlerts"]:
             lines.extend(port["tpAlerts"])
         if port["rebalanceAlerts"]:
@@ -1046,7 +1072,7 @@ def _format_holdings_block(port: dict[str, Any], section_num: int, monthly: bool
     if monthly:
         return "\n".join([
             f"<b>{section_num}. 💼 DANH MỤC THỰC TẾ &amp; TÁI CÂN BẰNG</b>",
-            "• Chưa đồng bộ vị thế thực — dùng tab <b>Telegram Sync</b> trên Web App để cập nhật <code>PORTFOLIO_OVERRIDE_JSON</code>.",
+            "• Chưa có lệnh mua nào — chạm nút <b>💵 Nhập tiền</b> bên dưới để ghi lệnh đầu tiên.",
         ])
     return None
 
@@ -1211,7 +1237,7 @@ def _build_daily_report(
     blocks.extend(_format_expandable_tech_sections(cfg, prices, "daily"))
     blocks.append(
         "\n".join([
-            "👇 <i>Chạm nút tab bên dưới hoặc <b>\"📊 Mở App\"</b> góc trái ô chat để mở Web App ngay trong Telegram (nút 🟢 mở thẳng app Binance).</i>",
+            "👇 <i>Nhập tiền mua/bán: chạm <b>💵 Nhập tiền</b> bên dưới hoặc <b>\"📊 Mở App\"</b> góc trái ô chat (nút 🟢 mở thẳng app Binance).</i>",
             "<i>⚠️ Mô hình chu kỳ &amp; kỹ thuật hỗ trợ kỷ luật cá nhân — không phải lời khuyên đầu tư.</i>",
         ])
     )
@@ -1550,7 +1576,7 @@ def build_telegram_keyboard(
         q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
         rows.append([
             {"text": f"🟢 {sym}", "url": ex_url},
-            {"text": f"📝 Ghi lệnh {sym}", "web_app": {"url": q_url}},
+            {"text": f"💵 Nhập {sym}", "web_app": {"url": q_url}},
         ])
 
     # Compact 2x3 Mini App navigation grid matching index.html tab IDs (short iPhone-friendly labels)
@@ -1561,7 +1587,7 @@ def build_telegram_keyboard(
     ])
     rows.append([
         {"text": "🎯 5 Đợt VA", "web_app": {"url": f"{web_url}?tab=va"}},
-        {"text": "🛒 Ghi lệnh", "web_app": {"url": f"{web_url}?action=buy"}},
+        {"text": "💵 Nhập tiền", "web_app": {"url": f"{web_url}?action=buy"}},
         {"text": "📈 Chốt lời", "web_app": {"url": f"{web_url}?tab=sim"}},
     ])
     if sheets_url:
