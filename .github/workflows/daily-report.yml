@@ -1,13 +1,16 @@
-name: Daily Crypto Telegram Report (08:00 ICT)
+name: Daily Crypto Telegram Report (08:07 ICT)
 
 on:
   schedule:
-    # 08:00 ICT (UTC+7) = 01:00 UTC every day
-    - cron: "0 1 * * *"
+    # Off-peak minute slots to avoid GitHub Actions :00 top-of-hour drops:
+    # Primary: 08:07 ICT (01:07 UTC) | Backup: 08:37 ICT (01:37 UTC, skipped if primary already sent)
+    - cron: "7 1 * * *"
+    - cron: "37 1 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   send-daily-report:
@@ -23,7 +26,8 @@ jobs:
 
       - name: Generate and send daily Telegram report
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
-        run: python3 scripts/report.py --type daily
+        run: python3 scripts/report.py --type daily --dedupe-workflow daily-report.yml

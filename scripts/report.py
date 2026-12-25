@@ -416,11 +416,71 @@ def send_telegram_message(token: str, chat_id: str, html_text: str) -> None:
             raise RuntimeError(f"Telegram HTTP {exc.code}: {err_body}") from exc
 
 
+def already_sent_today_on_schedule(
+    workflow_file: str,
+    repo: str,
+    token: str,
+    current_run_id: str = "",
+    now: dt.datetime | None = None,
+) -> bool:
+    """Return True if another scheduled run of workflow_file already succeeded today (ICT)."""
+    if not workflow_file or not repo or not token:
+        return False
+    now = now or dt.datetime.now(ICT)
+    today_ict = now.date()
+    url = (
+        f"https://api.github.com/repos/{repo}/actions/workflows/"
+        f"{urllib.parse.quote(workflow_file)}/runs?event=schedule&status=success&per_page=10"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "crypto-cycle-tracker/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for run in data.get("workflow_runs", []):
+            if str(run.get("id", "")) == str(current_run_id):
+                continue
+            created = run.get("created_at")
+            if not created:
+                continue
+            created_dt = dt.datetime.fromisoformat(created.replace("Z", "+00:00")).astimezone(ICT)
+            if created_dt.date() == today_ict:
+                return True
+    except Exception as exc:
+        print(f"[WARN] Dedupe check skipped ({exc}); proceeding to send.", file=sys.stderr)
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Crypto Cycle Telegram Report Generator")
     parser.add_argument("--type", choices=["daily", "weekly", "monthly"], default="daily")
     parser.add_argument("--dry-run", action="store_true", help="Print report to stdout without calling Telegram API")
+    parser.add_argument(
+        "--dedupe-workflow",
+        default="",
+        help="Workflow filename (e.g. daily-report.yml) to skip backup schedule runs if already sent today (ICT)",
+    )
     args = parser.parse_args()
+
+    if (
+        not args.dry_run
+        and args.dedupe_workflow
+        and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+    ):
+        if already_sent_today_on_schedule(
+            workflow_file=args.dedupe_workflow,
+            repo=os.environ.get("GITHUB_REPOSITORY", ""),
+            token=os.environ.get("GITHUB_TOKEN", ""),
+            current_run_id=os.environ.get("GITHUB_RUN_ID", ""),
+        ):
+            print(f"[INFO] {args.dedupe_workflow} already succeeded today (ICT). Skipping backup slot.")
+            return 0
 
     cfg = load_config()
     prices, macro = fetch_market_data(cfg["assets"])

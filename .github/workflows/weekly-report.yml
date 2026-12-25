@@ -1,13 +1,15 @@
-name: Weekly Crypto Telegram Report (08:30 Sunday ICT)
+name: Weekly Crypto Telegram Report (08:17 Sunday ICT)
 
 on:
   schedule:
-    # 08:30 Sunday ICT (UTC+7) = 01:30 Sunday UTC
-    - cron: "30 1 * * 0"
+    # Primary: 08:17 Sunday ICT (01:17 UTC) | Backup: 08:47 Sunday ICT (01:47 UTC)
+    - cron: "17 1 * * 0"
+    - cron: "47 1 * * 0"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   send-weekly-report:
@@ -23,7 +25,8 @@ jobs:
 
       - name: Generate and send weekly Telegram report
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
-        run: python3 scripts/report.py --type weekly
+        run: python3 scripts/report.py --type weekly --dedupe-workflow weekly-report.yml

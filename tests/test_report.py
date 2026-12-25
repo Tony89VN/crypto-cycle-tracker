@@ -70,6 +70,9 @@ class TestCryptoReportEngine(unittest.TestCase):
         self.assertTrue(any("SOL" in t and "x2" in t for t in status["tpAlerts"]))
         self.assertTrue(len(status["rebalanceAlerts"]) > 0)
 
+    def test_dedupe_returns_false_without_credentials(self):
+        self.assertFalse(report.already_sent_today_on_schedule("daily-report.yml", "", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

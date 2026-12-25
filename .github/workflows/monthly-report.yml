@@ -1,13 +1,15 @@
-name: Monthly Crypto Cycle & Compliance Report (09:00 1st ICT)
+name: Monthly Crypto Cycle & Compliance Report (09:13 1st ICT)
 
 on:
   schedule:
-    # 09:00 1st of every month ICT (UTC+7) = 02:00 UTC
-    - cron: "0 2 1 * *"
+    # Primary: 09:13 1st of month ICT (02:13 UTC) | Backup: 09:43 1st ICT (02:43 UTC)
+    - cron: "13 2 1 * *"
+    - cron: "43 2 1 * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   send-monthly-report:
@@ -23,7 +25,8 @@ jobs:
 
       - name: Generate and send monthly Telegram report
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
-        run: python3 scripts/report.py --type monthly
+        run: python3 scripts/report.py --type monthly --dedupe-workflow monthly-report.yml
