@@ -353,7 +353,7 @@
           </td>
           <td data-label="Hành động" class="center">
             <div style="display:flex;flex-direction:column;gap:4px;min-width:118px;">
-              <a class="btn-link binance-btn ${z.cls}" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="justify-content:center;padding:5px 8px;">${z.light === 'green' ? '🟢 Mua' : (z.light === 'red' ? '🔴 Xem' : '🟡 Xem')} ${exName}</a>
+              <a class="btn-link binance-btn ${z.cls}" href="${getExchangeUrl(a.symbol)}" target="_blank" rel="noopener noreferrer" style="justify-content:center;padding:5px 8px;" title="Mở ${a.symbol}/USDT trên ${exName}">${z.light === 'green' ? '🟢' : (z.light === 'red' ? '🔴' : '🟡')} ${a.symbol}</a>
               <button type="button" class="primary" data-qb-open="${a.symbol}" style="justify-content:center;padding:5px 8px;">📝 Ghi lệnh</button>
             </div>
           </td>

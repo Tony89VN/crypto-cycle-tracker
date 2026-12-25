@@ -710,17 +710,16 @@ def build_telegram_keyboard(cfg: dict[str, Any], prices: dict[str, dict[str, Any
     """Build Telegram inline keyboard with direct Binance Spot + Quick-Buy Web App buttons."""
     web_url = cfg["meta"].get("webAppUrl", DEFAULT_WEB_APP_URL).rstrip("/") + "/"
     sheets_url = cfg["meta"].get("googleSheetsUrl", "")
-    ex_name = cfg["meta"].get("exchangeName", "Binance")
     port = compute_portfolio_status(cfg, prices)
 
     rows: list[list[dict[str, str]]] = []
 
-    # Paired buttons for up to 4 coins currently in Buy Zone: [Green Binance Spot] + [Log trade in Web App]
+    # Paired buttons for up to 4 coins currently in Buy Zone: [Green Symbol] + [Log trade in Web App]
     for sym, pr, _ in port["buyZoneSyms"][:4]:
         ex_url = get_exchange_spot_url(cfg, sym)
         q_url = f"{web_url}?buy={urllib.parse.quote(sym)}&price={pr:.6g}"
         rows.append([
-            {"text": f"🟢 {ex_name} {sym}", "url": ex_url},
+            {"text": f"🟢 {sym}", "url": ex_url},
             {"text": f"📝 Ghi lệnh {sym}", "url": q_url},
         ])
 

@@ -100,6 +100,7 @@ class TestCryptoReportEngine(unittest.TestCase):
         for btn in binance_btns:
             self.assertTrue(btn["text"].startswith("🟢 "))
             self.assertNotIn("🟡", btn["text"])
+            self.assertNotIn("Binance", btn["text"])
 
     def test_holdings_tp_and_rebalance_alerts(self):
         cfg = report.load_config()
