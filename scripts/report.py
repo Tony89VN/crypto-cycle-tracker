@@ -2122,12 +2122,6 @@ def main() -> int:
         safe_err = str(exc).replace(token, "***") if token else str(exc)
         print(f"[WARN] Failed to set Telegram menu button: {safe_err}", file=sys.stderr)
 
-    try:
-        set_telegram_commands(token)
-    except Exception as exc:  # noqa: BLE001
-        safe_err = str(exc).replace(token, "***") if token else str(exc)
-        print(f"[WARN] Failed to set Telegram bot commands: {safe_err}", file=sys.stderr)
-
     send_telegram_message(token, chat_id, report_html, reply_markup=keyboard)
     if want_charts:
         send_charts(token, chat_id, args.type, cfg, prices, cycle_research)

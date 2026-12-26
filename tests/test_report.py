@@ -735,7 +735,7 @@ class MenuButtonTests(unittest.TestCase):
                 report.set_telegram_commands("SUPER_SECRET")
         self.assertNotIn("SUPER_SECRET", str(ctx2.exception))
 
-    def test_main_menu_button_and_commands_failure_is_non_fatal(self):
+    def test_main_menu_button_failure_is_non_fatal_and_skips_auto_commands(self):
         import io
         from unittest import mock
 
@@ -749,7 +749,7 @@ class MenuButtonTests(unittest.TestCase):
             mock.patch.object(sys, "argv", ["report.py", "--type", "daily"]),
             mock.patch.object(report, "fetch_market_data", return_value=(fake_prices, fake_macro)),
             mock.patch.object(report, "set_telegram_menu_button", side_effect=RuntimeError("boom TOK_VAL")),
-            mock.patch.object(report, "set_telegram_commands", side_effect=RuntimeError("cmd boom TOK_VAL")),
+            mock.patch.object(report, "set_telegram_commands") as set_cmd,
             mock.patch.object(report, "send_telegram_message") as send_msg,
             mock.patch.object(sys, "stderr", stderr_buf),
         ):
@@ -757,8 +757,9 @@ class MenuButtonTests(unittest.TestCase):
 
         self.assertEqual(rc, 0)
         send_msg.assert_called_once()
+        set_cmd.assert_not_called()
         warn_out = stderr_buf.getvalue()
-        self.assertEqual(warn_out.count("[WARN]"), 2)
+        self.assertEqual(warn_out.count("[WARN]"), 1)
         self.assertNotIn("TOK_VAL", warn_out)
 
     def test_main_set_menu_button_dry_run_skips_network(self):
