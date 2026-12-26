@@ -369,7 +369,7 @@ def fetch_okx_technical(sym: str) -> dict[str, Any]:
     except Exception as exc:
         print(f"[WARN] OKX candles failed for {sym}: {exc}", file=sys.stderr)
 
-    # 2b. 4H candles (100 bars ≈ 16.6 days -> EMA20/50 4H + RSI14 4H for entry timing)
+    # 2b. 4H candles (100 bars ≈ 16.6 days -> EMA20/50 4H + RSI14 4H + 4H % change for entry timing)
     try:
         cd4 = http_get_json(f"{OKX_BASE}/market/candles?instId={inst_spot}&bar=4H&limit=100", timeout=12).get("data", [])
         if cd4:
@@ -377,6 +377,8 @@ def fetch_okx_technical(sym: str) -> dict[str, Any]:
             out["ema20_4h"] = compute_ema(closes_4h, 20)
             out["ema50_4h"] = compute_ema(closes_4h, 50)
             out["rsi14_4h"] = compute_rsi(closes_4h, 14)
+            if len(closes_4h) >= 2 and closes_4h[-2] > 0:
+                out["change4h"] = (closes_4h[-1] - closes_4h[-2]) / closes_4h[-2] * 100.0
     except Exception as exc:
         print(f"[WARN] OKX 4H candles failed for {sym}: {exc}", file=sys.stderr)
 
@@ -444,6 +446,7 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
         hl = hl_map.get(sym, {})
 
         price = tech.get("price") or hl.get("price") or float(asset["refPriceUsd"])
+        change4h = tech.get("change4h")
         change24h = tech.get("change24h") if "change24h" in tech else hl.get("change24h", 0.0)
         change7d = tech.get("change7d", 0.0)
         change30d = tech.get("change30d", 0.0)
@@ -477,6 +480,7 @@ def fetch_market_data(assets: list[dict[str, Any]]) -> tuple[dict[str, dict[str,
 
         prices[sym] = {
             "price": price,
+            "change4h": round(change4h, 2) if change4h is not None else None,
             "change24h": round(change24h, 2),
             "change7d": round(change7d, 2),
             "change30d": round(change30d, 2),
@@ -1524,6 +1528,251 @@ def _build_monthly_report(
     return "\n\n".join(blocks)
 
 
+def load_market_snapshot(path: Path | str) -> dict[str, Any] | None:
+    """Safely load a prior market_snapshot.json for 4H delta comparison; return None if missing/corrupt."""
+    try:
+        p = Path(path)
+        if not p.is_file():
+            return None
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("assets"), dict):
+            return data
+        print(f"[WARN] Unexpected snapshot structure in {p}, ignoring comparison.", file=sys.stderr)
+        return None
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"[WARN] Could not read snapshot {path} for 4H delta: {exc}", file=sys.stderr)
+        return None
+
+
+def _short_4h_arrow(trend4h: dict[str, str] | None) -> str:
+    code = (trend4h or {}).get("code", "unknown")
+    mapping = {
+        "hot_up": "4H 🔥",
+        "up": "4H ↗️",
+        "turning_up": "4H ↗️",
+        "rebound": "4H ↗️",
+        "pullback": "4H ↘️",
+        "oversold_down": "4H ⚡",
+        "down": "4H 🔻",
+    }
+    return mapping.get(code, "4H --")
+
+
+def _light_emoji(light: str | None) -> str:
+    return {"green": "🟢", "yellow": "🟡", "red": "🔴"}.get(str(light or ""), "🟡")
+
+
+def compute_4h_changes(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    prev_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compare live prices & traffic-light signals against prior snapshot for 4H pulse highlights."""
+    prev_assets = (prev_snapshot or {}).get("assets") if isinstance(prev_snapshot, dict) else None
+    prev_assets = prev_assets if isinstance(prev_assets, dict) else {}
+    prev_updated = (prev_snapshot or {}).get("updatedAt") if isinstance(prev_snapshot, dict) else None
+
+    deltas: dict[str, float | None] = {}
+    flips: list[dict[str, Any]] = []
+    big_moves: list[dict[str, Any]] = []
+    extreme_rsi: list[dict[str, Any]] = []
+    newly_green: list[str] = []
+
+    for asset in cfg["assets"]:
+        sym = asset["symbol"]
+        cur = prices.get(sym) or {}
+        prv = prev_assets.get(sym) if isinstance(prev_assets.get(sym), dict) else {}
+        cur_p = cur.get("price")
+        prv_p = prv.get("price")
+
+        delta_pct: float | None = None
+        if cur_p is not None and prv_p is not None and float(prv_p) > 0:
+            delta_pct = (float(cur_p) - float(prv_p)) / float(prv_p) * 100.0
+        elif cur.get("change4h") is not None:
+            delta_pct = float(cur["change4h"])
+        deltas[sym] = delta_pct
+
+        cur_ze = cur.get("zoneEval") or (
+            evaluate_buy_wait_zones(float(cur_p), asset["buyZones"], cur.get("rsi14"))
+            if (cur_p is not None and float(cur_p) > 0)
+            else {"light": "yellow"}
+        )
+        cur_light = cur_ze.get("light", "yellow")
+        prv_ze = prv.get("zoneEval") if isinstance(prv.get("zoneEval"), dict) else None
+        prv_light = prv_ze.get("light") if prv_ze else None
+
+        if prv_light and prv_light != cur_light:
+            flips.append({
+                "symbol": sym,
+                "from": prv_light,
+                "to": cur_light,
+                "price": float(cur_p) if cur_p else None,
+                "probe": float(asset["buyZones"]["probe"]),
+                "deltaPct": delta_pct,
+                "trend4h": cur.get("trend4h"),
+            })
+            if cur_light == "green":
+                newly_green.append(sym)
+        elif delta_pct is not None and abs(delta_pct) >= 4.0:
+            big_moves.append({
+                "symbol": sym,
+                "light": cur_light,
+                "price": float(cur_p) if cur_p else None,
+                "deltaPct": delta_pct,
+            })
+
+        rsi4 = cur.get("rsi14_4h")
+        if rsi4 is not None and (float(rsi4) <= 30.0 or float(rsi4) >= 70.0):
+            extreme_rsi.append({
+                "symbol": sym,
+                "rsi4h": float(rsi4),
+                "kind": "oversold" if float(rsi4) <= 30.0 else "overbought",
+            })
+
+    big_moves.sort(key=lambda x: -abs(x["deltaPct"]))
+    return {
+        "hasPrevSnapshot": bool(prev_assets),
+        "prevUpdatedAt": prev_updated,
+        "deltas": deltas,
+        "flips": flips,
+        "bigMoves": big_moves,
+        "extremeRsi": extreme_rsi,
+        "newlyGreen": newly_green,
+    }
+
+
+def _build_4h_report(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    macro: dict[str, Any],
+    now: dt.datetime,
+    metrics: dict[str, Any],
+    port: dict[str, Any],
+    prev_snapshot: dict[str, Any] | None = None,
+) -> str:
+    """Compact single-message 4H pulse optimized for quick iPhone scanning (<= 2,200 chars)."""
+    changes = compute_4h_changes(cfg, prices, prev_snapshot)
+    btc_p = metrics["coins"]["BTC"]["livePrice"]
+    eth_p = metrics["coins"]["ETH"]["livePrice"]
+    eth_btc = (eth_p / btc_p) if (btc_p and eth_p) else 0.0
+    btc_delta = changes["deltas"].get("BTC")
+    if btc_delta is not None:
+        btc_delta_lbl = "4H" if (changes["hasPrevSnapshot"] or prices.get("BTC", {}).get("change4h") is not None) else "24H"
+        btc_ch_str = f" ({fmt_pct(btc_delta)} / {btc_delta_lbl})"
+    else:
+        btc_24 = float((prices.get("BTC") or {}).get("change24h") or 0.0)
+        btc_ch_str = f" ({fmt_pct(btc_24)} / 24H)"
+
+    fng_val = macro.get("fngValue")
+    fng_part = f" · F&amp;G <b>{int(fng_val)}/100</b>" if fng_val is not None else ""
+    header = "\n".join([
+        f"<b>⏱️ CẬP NHẬT 4H • {now.strftime('%d/%m %H:%M ICT')}</b>",
+        f"<b>BTC</b> <code>{fmt_usd(btc_p)}</code>{btc_ch_str}{fng_part} · ETH/BTC <code>{eth_btc:.4f}</code>",
+    ])
+
+    # 1. Signal flips & notable 4H moves
+    diff_lines = ["<b>🔄 BIẾN ĐỘNG &amp; ĐỔI ĐÈN SO VỚI LẦN TRƯỚC</b>"]
+    if changes["flips"]:
+        for fl in changes["flips"]:
+            sym = esc_html(fl["symbol"])
+            f_ic = _light_emoji(fl["from"])
+            t_ic = _light_emoji(fl["to"])
+            hint_parts = []
+            if fl["to"] == "green":
+                hint_parts.append(f"vào vùng mua ≤<code>{fmt_usd(fl['probe'])}</code>")
+            elif fl["to"] == "red":
+                hint_parts.append("tăng nóng — đứng ngoài")
+            else:
+                hint_parts.append("về vùng chờ")
+            if fl["deltaPct"] is not None:
+                hint_parts.append(fmt_pct(fl["deltaPct"]))
+            t4_code = (fl.get("trend4h") or {}).get("code")
+            if t4_code in ("rebound", "turning_up"):
+                hint_parts.append("4H cắt lên EMA20")
+            elif t4_code == "hot_up":
+                hint_parts.append("4H nóng")
+            elif t4_code == "down":
+                hint_parts.append("4H giảm")
+            diff_lines.append(f"• <b>{sym}</b>: {f_ic} → {t_ic} ({' · '.join(hint_parts)})")
+    else:
+        diff_lines.append("• Chưa có mã nào đổi đèn tín hiệu.")
+
+    for mv in changes["bigMoves"][:3]:
+        diff_lines.append(
+            f"• Biến động mạnh: {_light_emoji(mv['light'])} <b>{esc_html(mv['symbol'])}</b> "
+            f"<code>{fmt_usd(mv['price'])}</code> (<b>{fmt_pct(mv['deltaPct'])}</b>)"
+        )
+    for ex in changes["extremeRsi"][:3]:
+        tag = "quá bán" if ex["kind"] == "oversold" else "quá mua"
+        diff_lines.append(
+            f"• RSI 4H {tag}: <b>{esc_html(ex['symbol'])}</b> (RSI <b>{ex['rsi4h']:.0f}</b>)"
+        )
+
+    # 2. Traffic-light groups
+    coins_all = list(metrics["coins"].values())
+    greens = sorted(
+        [c for c in coins_all if c["zoneEval"].get("light") == "green"],
+        key=lambda x: x["priorityKey"],
+    )
+    yellows = sorted(
+        [c for c in coins_all if c["zoneEval"].get("light") == "yellow"],
+        key=lambda x: (x["zoneEval"].get("pctAboveProbe") or 0.0),
+    )
+    reds = sorted(
+        [c for c in coins_all if c["zoneEval"].get("light") == "red"],
+        key=lambda x: -(x["zoneEval"].get("pctAboveProbe") or 0.0),
+    )
+
+    g_lines = [f"<b>🟢 MUA ĐƯỢC ({len(greens)} mã)</b>"]
+    if greens:
+        for c in greens:
+            sym = c["symbol"]
+            pd = c["priceData"]
+            t4_short = _short_4h_arrow(c["trend4h"])
+            rsi4 = pd.get("rsi14_4h")
+            rsi_txt = f"RSI <b>{float(rsi4):.0f}</b>" if rsi4 is not None else "RSI --"
+            dlt = changes["deltas"].get(sym)
+            dlt_txt = f" ({fmt_pct(dlt)})" if dlt is not None else ""
+            probe_usd = fmt_usd(c["asset"]["buyZones"].get("probe"))
+            g_lines.append(
+                f"• <b>{esc_html(sym)}</b> <code>{fmt_usd(c['livePrice'])}</code>{dlt_txt} | "
+                f"{t4_short} | {rsi_txt} | ≤<code>{probe_usd}</code>"
+            )
+    else:
+        g_lines.append("• Chưa có mã nào về vùng 🟢.")
+
+    y_syms = " · ".join(esc_html(c["symbol"]) for c in yellows) if yellows else "Không có"
+    r_items = [
+        f"<b>{esc_html(c['symbol'])}</b> (<code>{fmt_usd(c['livePrice'])}</code>, +{float(c['zoneEval'].get('pctAboveProbe') or 0):.0f}%)"
+        for c in reds
+    ]
+    r_txt = " · ".join(r_items) if r_items else "Không có"
+    summary_lines = [
+        f"<b>🟡 CHỜ ({len(yellows)} mã):</b> {y_syms}",
+        f"<b>🔴 ĐỨNG NGOÀI ({len(reds)} mã):</b> {r_txt}",
+    ]
+
+    blocks = [header, "\n".join(diff_lines), "\n".join(g_lines), "\n".join(summary_lines)]
+
+    if port["hasHoldings"]:
+        pos_parts = []
+        for pos in port.get("heldPositions", [])[:3]:
+            q_str = (
+                f"{pos['qty']:.2f}".rstrip("0").rstrip(".")
+                if pos["qty"] >= 1
+                else f"{pos['qty']:.4f}".rstrip("0").rstrip(".")
+            )
+            pos_parts.append(f"{esc_html(pos['symbol'])} {q_str} @ <code>{fmt_usd(pos['avgEntryUsd'])}</code>")
+        pos_tail = f" · {' | '.join(pos_parts)}" if pos_parts else ""
+        blocks.append(
+            f"<b>💼 Danh mục thật:</b> {fmt_vnd_trieu(port['totalCostVnd'])} → "
+            f"<b>{fmt_vnd_trieu(port['totalValVnd'])}</b> (<b>{fmt_pct(port['pnlPct'])}</b>){pos_tail}"
+        )
+
+    blocks.append("<i>Chạm nút 🟢 bên dưới để mở thẳng Binance Spot · Báo cáo đầy đủ + biểu đồ vẫn gửi lúc 08:07 ICT.</i>")
+    return "\n\n".join(blocks)
+
+
 def build_report(
     report_type: str,
     cfg: dict[str, Any],
@@ -1531,12 +1780,15 @@ def build_report(
     macro: dict[str, Any],
     now: dt.datetime | None = None,
     cycle_research: dict[str, Any] | None = None,
+    prev_snapshot: dict[str, Any] | None = None,
 ) -> str:
     now = now or dt.datetime.now(ICT)
     cr = load_cycle_research() if cycle_research is None else cycle_research
     metrics = compute_cycle_metrics(cfg, prices, cr)
     port = compute_portfolio_status(cfg, prices)
 
+    if report_type == "4h":
+        return _build_4h_report(cfg, prices, macro, now, metrics, port, prev_snapshot=prev_snapshot)
     if report_type == "weekly":
         return _build_weekly_report(cfg, prices, macro, now, cr, metrics, port)
     if report_type == "monthly":
@@ -1550,6 +1802,36 @@ def get_exchange_spot_url(cfg: dict[str, Any], symbol: str) -> str:
         "https://app.binance.com/vi/trade/{SYMBOL}_USDT?type=spot",
     )
     return tmpl.replace("{SYMBOL}", urllib.parse.quote(symbol.upper()))
+
+
+def build_4h_keyboard(
+    cfg: dict[str, Any],
+    prices: dict[str, dict[str, Any]],
+    cycle_research: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """URL-only inline keyboard for 4H pulse (no dead callback_data or web_app buttons)."""
+    sheets_url = cfg["meta"].get("googleSheetsUrl", "")
+    cr = load_cycle_research() if cycle_research is None else cycle_research
+    port = compute_portfolio_status(cfg, prices)
+    metrics = compute_cycle_metrics(cfg, prices, cr)
+
+    sorted_buys = sorted(
+        port["buyZoneSyms"],
+        key=lambda item: metrics["coins"].get(item[0], {}).get("priorityKey", (9, 9, 0.0, 0.0)),
+    )
+
+    rows: list[list[dict[str, Any]]] = []
+    green_btns = [
+        {"text": f"🟢 {sym}", "url": get_exchange_spot_url(cfg, sym)}
+        for sym, _pr, _ in sorted_buys[:4]
+    ]
+    for i in range(0, len(green_btns), 2):
+        rows.append(green_btns[i : i + 2])
+
+    if sheets_url:
+        rows.append([{"text": "📊 Google Sheets", "url": sheets_url}])
+
+    return {"inline_keyboard": rows}
 
 
 def build_telegram_keyboard(
@@ -1898,8 +2180,15 @@ CHART_COIN_CAPTION = (
 )
 
 
-def select_chart_symbols(report_type: str, metrics: dict[str, Any], max_coins: int = 4) -> list[str]:
-    """Daily: green coins (max 4). Weekly/monthly: BTC and ETH."""
+def select_chart_symbols(
+    report_type: str,
+    metrics: dict[str, Any],
+    max_coins: int = 4,
+    changed_symbols: list[str] | None = None,
+) -> list[str]:
+    """Daily: green coins (max 4). 4H: newly green coins only. Weekly/monthly: BTC and ETH."""
+    if report_type == "4h":
+        return list((changed_symbols or [])[:max_coins])
     if report_type != "daily":
         return ["BTC", "ETH"]
     coins = list(metrics.get("coins", {}).values())
@@ -1919,6 +2208,7 @@ def send_charts(
     cycle_research: dict[str, Any] | None,
     out_dir: str | Path | None = None,
     sender=None,
+    prev_snapshot: dict[str, Any] | None = None,
 ) -> int:
     """Render + send charts. NEVER raises; returns number of photos sent."""
     sender = sender or send_telegram_photo
@@ -1953,7 +2243,10 @@ def send_charts(
             sent += 1
         except Exception as exc:  # noqa: BLE001
             print(f"[WARN] overview chart failed: {exc}", file=sys.stderr)
-        for sym in select_chart_symbols(report_type, metrics):
+        changed_syms: list[str] | None = None
+        if report_type == "4h":
+            changed_syms = compute_4h_changes(cfg, prices, prev_snapshot).get("newlyGreen", [])
+        for sym in select_chart_symbols(report_type, metrics, changed_symbols=changed_syms):
             try:
                 zones = (assets.get(sym) or {}).get("buyZones") or {}
                 c1 = charts.fetch_candles(sym, "1D", 300)
@@ -1987,14 +2280,15 @@ def save_market_snapshot(path: Path, prices: dict[str, dict[str, Any]], macro: d
     print(f"[OK] Saved public technical snapshot to {path}")
 
 
-def already_sent_today_on_schedule(
+def already_sent_in_window_on_schedule(
     workflow_file: str,
     repo: str,
     token: str,
     current_run_id: str = "",
+    window_hours: float = 0.0,
     now: dt.datetime | None = None,
 ) -> bool:
-    """Return True if another scheduled run of workflow_file already succeeded today (ICT)."""
+    """Return True if another scheduled run succeeded within window_hours (or today ICT if window_hours <= 0)."""
     if not workflow_file or not repo or not token:
         return False
     now = now or dt.datetime.now(ICT)
@@ -2021,22 +2315,55 @@ def already_sent_today_on_schedule(
             if not created:
                 continue
             created_dt = dt.datetime.fromisoformat(created.replace("Z", "+00:00")).astimezone(ICT)
-            if created_dt.date() == today_ict:
+            if window_hours and window_hours > 0:
+                age_sec = (now - created_dt).total_seconds()
+                if 0 <= age_sec < window_hours * 3600.0:
+                    return True
+            elif created_dt.date() == today_ict:
                 return True
     except Exception as exc:
         print(f"[WARN] Dedupe check skipped ({exc}); proceeding to send.", file=sys.stderr)
     return False
 
 
+def already_sent_today_on_schedule(
+    workflow_file: str,
+    repo: str,
+    token: str,
+    current_run_id: str = "",
+    now: dt.datetime | None = None,
+) -> bool:
+    """Return True if another scheduled run of workflow_file already succeeded today (ICT)."""
+    return already_sent_in_window_on_schedule(
+        workflow_file=workflow_file,
+        repo=repo,
+        token=token,
+        current_run_id=current_run_id,
+        window_hours=0.0,
+        now=now,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Crypto Technical & Cycle Telegram Report Generator")
-    parser.add_argument("--type", choices=["daily", "weekly", "monthly"], default="daily")
+    parser.add_argument("--type", choices=["4h", "daily", "weekly", "monthly"], default="daily")
     parser.add_argument("--dry-run", action="store_true", help="Print report to stdout without calling Telegram API")
     parser.add_argument("--save-snapshot", default="", help="Optional path to write public market_snapshot.json")
     parser.add_argument(
+        "--compare-snapshot",
+        default="",
+        help="Optional prior market_snapshot.json path for 4H delta and signal-flip comparison",
+    )
+    parser.add_argument(
         "--dedupe-workflow",
         default="",
-        help="Workflow filename (e.g. daily-report.yml) to skip backup schedule runs if already sent today (ICT)",
+        help="Workflow filename (e.g. daily-report.yml) to skip backup schedule runs if already sent",
+    )
+    parser.add_argument(
+        "--dedupe-hours",
+        type=float,
+        default=0.0,
+        help="Window in hours for schedule dedupe (0 = same ICT calendar day)",
     )
     parser.add_argument("--charts", action="store_true", help="Also send chart images (or env CHARTS=1)")
     parser.add_argument(
@@ -2093,14 +2420,19 @@ def main() -> int:
         and args.dedupe_workflow
         and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
     ):
-        if already_sent_today_on_schedule(
+        if already_sent_in_window_on_schedule(
             workflow_file=args.dedupe_workflow,
             repo=os.environ.get("GITHUB_REPOSITORY", ""),
             token=os.environ.get("GITHUB_TOKEN", ""),
             current_run_id=os.environ.get("GITHUB_RUN_ID", ""),
+            window_hours=args.dedupe_hours,
         ):
-            print(f"[INFO] {args.dedupe_workflow} already succeeded today (ICT). Skipping backup slot.")
+            scope = f"in the last {args.dedupe_hours:g}h" if args.dedupe_hours > 0 else "today (ICT)"
+            print(f"[INFO] {args.dedupe_workflow} already succeeded {scope}. Skipping backup slot.")
             return 0
+
+    # Read prior snapshot BEFORE overwriting it via --save-snapshot
+    prev_snapshot = load_market_snapshot(args.compare_snapshot) if args.compare_snapshot else None
 
     cycle_research = load_cycle_research()
     prices, macro = fetch_market_data(cfg["assets"])
@@ -2108,8 +2440,18 @@ def main() -> int:
     if args.save_snapshot:
         save_market_snapshot(Path(args.save_snapshot), prices, macro)
 
-    report_html = build_report(args.type, cfg, prices, macro, cycle_research=cycle_research)
-    keyboard = build_telegram_keyboard(cfg, prices, cycle_research=cycle_research)
+    report_html = build_report(
+        args.type,
+        cfg,
+        prices,
+        macro,
+        cycle_research=cycle_research,
+        prev_snapshot=prev_snapshot,
+    )
+    if args.type == "4h":
+        keyboard = build_4h_keyboard(cfg, prices, cycle_research=cycle_research)
+    else:
+        keyboard = build_telegram_keyboard(cfg, prices, cycle_research=cycle_research)
 
     if args.dry_run:
         chunks = split_telegram_chunks(report_html, max_len=3800)
@@ -2133,7 +2475,7 @@ def main() -> int:
 
     send_telegram_message(token, chat_id, report_html, reply_markup=keyboard)
     if want_charts:
-        send_charts(token, chat_id, args.type, cfg, prices, cycle_research)
+        send_charts(token, chat_id, args.type, cfg, prices, cycle_research, prev_snapshot=prev_snapshot)
     return 0
 
 

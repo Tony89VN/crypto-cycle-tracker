@@ -17,6 +17,10 @@ permissions:
   contents: write
   actions: read
 
+concurrency:
+  group: crypto-snapshot-main
+  cancel-in-progress: false
+
 jobs:
   send-daily-report:
     runs-on: ubuntu-latest

@@ -1,0 +1,63 @@
+name: 4H Crypto Pulse Telegram Report
+
+on:
+  schedule:
+    # Option A (approved): 11:07, 15:07, 19:07, 23:07 ICT (+30m backup slot)
+    # UTC equivalents: 04:07, 08:07, 12:07, 16:07 UTC (+ backup :37)
+    # Daily full report + charts stays untouched at 08:07 ICT (01:07 UTC).
+    - cron: "7 4,8,12,16 * * *"
+    - cron: "37 4,8,12,16 * * *"
+  workflow_dispatch:
+    inputs:
+      charts:
+        description: "Send overview/changed chart images"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: crypto-snapshot-main
+  cancel-in-progress: false
+
+jobs:
+  send-4h-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install chart dependencies (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.charts }}
+        run: pip install -r requirements-charts.txt || echo "chart deps failed; continuing without charts"
+
+      - name: Fetch 4H data & send compact Telegram pulse
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHARTS: ${{ github.event_name == 'workflow_dispatch' && inputs.charts }}
+          PORTFOLIO_OVERRIDE_JSON: ${{ secrets.PORTFOLIO_OVERRIDE_JSON }}
+        run: |
+          python3 scripts/report.py --type 4h \
+            --dedupe-workflow report-4h.yml --dedupe-hours 3 \
+            --compare-snapshot data/market_snapshot.json \
+            --save-snapshot data/market_snapshot.json
+
+      - name: Commit updated snapshot (keeps 4H delta & Web App fresh)
+        run: |
+          if [ -f data/market_snapshot.json ] && ! git diff --quiet data/market_snapshot.json 2>/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/market_snapshot.json
+            git commit -m "data: refresh 4h public market snapshot" || exit 0
+            git pull --rebase --autostash origin main || true
+            git push origin HEAD:main
+          fi

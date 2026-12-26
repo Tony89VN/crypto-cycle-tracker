@@ -811,6 +811,186 @@ class MenuButtonTests(unittest.TestCase):
         set_cmd.assert_called_once_with("TOK_VAL")
 
 
+class Report4HTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = report.load_config()
+        self.now = dt.datetime(2026, 12, 26, 15, 7, tzinfo=report.ICT)
+        self.macro = {"btcDominance": 55.2, "totalMcapUsd": 1.78e12, "fngValue": 15, "fngClass": "Extreme Fear"}
+        self.prices = {}
+        for a in self.cfg["assets"]:
+            sym = a["symbol"]
+            p = float(a["buyZones"]["probe"]) * 1.05  # default yellow
+            if sym in ("HBAR", "NEAR", "LINK"):
+                p = float(a["buyZones"]["probe"]) * 0.96  # green
+            elif sym == "ZEC":
+                p = float(a["buyZones"]["probe"]) * 1.65  # red
+            t4 = {"code": "rebound" if sym == "NEAR" else "up", "label": "4H ok"}
+            ze = report.evaluate_buy_wait_zones(p, a["buyZones"])
+            self.prices[sym] = {
+                "price": p,
+                "change4h": 1.2 if sym != "BTC" else 0.8,
+                "change24h": 2.1,
+                "rsi14": 46.0,
+                "rsi14_4h": 28.5 if sym == "SOL" else 54.0,
+                "ema20_4h": p * 0.99,
+                "ema50_4h": p * 1.01 if sym == "NEAR" else p * 0.97,
+                "trend4h": t4,
+                "zoneEval": ze,
+                "entryTrigger": report.evaluate_entry_trigger(ze, t4, 54.0),
+            }
+
+    def test_build_4h_report_html_and_signal_flips(self):
+        prev = {
+            "updatedAt": "2026-12-26T11:07:00+07:00",
+            "assets": {
+                sym: {
+                    "price": data["price"] * (1.03 if sym == "NEAR" else (0.94 if sym == "ZEC" else 0.995)),
+                    "zoneEval": {"light": "yellow" if sym == "NEAR" else ("green" if sym == "ZEC" else data["zoneEval"]["light"])},
+                }
+                for sym, data in self.prices.items()
+            },
+        }
+        # Give synthetic holding (NOT real user data)
+        cfg = copy.deepcopy(self.cfg)
+        for a in cfg["assets"]:
+            if a["symbol"] == "SOL":
+                a["holdingQty"] = 2.5
+                a["avgEntryUsd"] = 60.0
+
+        text = report.build_report("4h", cfg, self.prices, self.macro, self.now, prev_snapshot=prev)
+        self.assertLessEqual(len(text), 2500)
+        self.assertIn("CẬP NHẬT 4H", text)
+        self.assertIn("🟡 → 🟢", text)  # NEAR flip
+        self.assertIn("🟢 → 🔴", text)  # ZEC flip
+        self.assertIn("4H cắt lên EMA20", text)
+        self.assertIn("RSI 4H quá bán", text)  # SOL RSI 28.5
+        self.assertIn("MUA ĐƯỢC", text)
+        self.assertIn("CHỜ", text)
+        self.assertIn("ĐỨNG NGOÀI", text)
+        self.assertIn("Danh mục thật", text)
+        self.assertIn("SOL 2.5", text)
+
+        errs = TelegramHtmlValidator().validate(text)
+        self.assertEqual(errs, [], msg=f"Invalid Telegram HTML in 4H report: {errs}")
+
+    def test_build_4h_keyboard_url_only(self):
+        kb = report.build_4h_keyboard(self.cfg, self.prices)
+        all_btns = [btn for row in kb["inline_keyboard"] for btn in row]
+        self.assertGreaterEqual(len(all_btns), 2)
+        for btn in all_btns:
+            self.assertIn("url", btn, msg=f"4H keyboard must be URL-only: {btn!r}")
+            self.assertNotIn("callback_data", btn, msg=f"4H keyboard must avoid dead callback_data: {btn!r}")
+            self.assertNotIn("web_app", btn, msg=f"4H keyboard must not use web_app: {btn!r}")
+        binance_btns = [b for b in all_btns if "app.binance.com/vi/trade/" in b["url"]]
+        self.assertEqual(len(binance_btns), 3)
+        for b in binance_btns:
+            self.assertTrue(b["text"].startswith("🟢 "))
+            self.assertNotIn("Binance", b["text"])
+        self.assertTrue(any("Google Sheets" in b["text"] and "docs.google.com" in b["url"] for b in all_btns))
+
+    def test_already_sent_in_window_on_schedule(self):
+        from unittest import mock
+
+        now = dt.datetime(2026, 12, 26, 15, 37, tzinfo=report.ICT)
+        # 1) Primary run 30 minutes ago -> True (skip backup slot)
+        payload_recent = {
+            "workflow_runs": [
+                {"id": 100, "created_at": "2026-12-26T08:07:00Z"},  # 15:07 ICT
+                {"id": 200, "created_at": "2026-12-26T08:37:00Z"},  # current run
+            ]
+        }
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = json.dumps(payload_recent).encode("utf-8")
+        with mock.patch.object(report.urllib.request, "urlopen", return_value=resp):
+            self.assertTrue(
+                report.already_sent_in_window_on_schedule(
+                    "report-4h.yml", "owner/repo", "tok", current_run_id="200", window_hours=3.0, now=now
+                )
+            )
+
+        # 2) Previous slot 4h30m ago -> False (send new 4H slot)
+        payload_old = {
+            "workflow_runs": [
+                {"id": 99, "created_at": "2026-12-26T04:07:00Z"},  # 11:07 ICT
+                {"id": 200, "created_at": "2026-12-26T08:37:00Z"},  # current run
+            ]
+        }
+        resp2 = mock.MagicMock()
+        resp2.__enter__.return_value.read.return_value = json.dumps(payload_old).encode("utf-8")
+        with mock.patch.object(report.urllib.request, "urlopen", return_value=resp2):
+            self.assertFalse(
+                report.already_sent_in_window_on_schedule(
+                    "report-4h.yml", "owner/repo", "tok", current_run_id="200", window_hours=3.0, now=now
+                )
+            )
+
+    def test_load_market_snapshot_missing_and_corrupt(self):
+        import tempfile
+
+        self.assertIsNone(report.load_market_snapshot("/tmp/definitely_missing_cct_snap_12345.json"))
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            f.write("{broken json")
+            bad_path = Path(f.name)
+        try:
+            self.assertIsNone(report.load_market_snapshot(bad_path))
+        finally:
+            bad_path.unlink(missing_ok=True)
+
+        # Ensure report still renders cleanly without prev_snapshot
+        text = report.build_report("4h", self.cfg, self.prices, self.macro, self.now, prev_snapshot=None)
+        self.assertIn("Chưa có mã nào đổi đèn tín hiệu.", text)
+        self.assertEqual(TelegramHtmlValidator().validate(text), [])
+
+    def test_select_chart_symbols_4h_only_changed(self):
+        self.assertEqual(report.select_chart_symbols("4h", {"coins": {}}, changed_symbols=[]), [])
+        self.assertEqual(
+            report.select_chart_symbols("4h", {"coins": {}}, changed_symbols=["NEAR", "HBAR"]),
+            ["NEAR", "HBAR"],
+        )
+
+    def test_main_4h_reads_prior_snapshot_before_saving_and_uses_url_keyboard(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(
+                {
+                    "updatedAt": "2026-12-26T11:07:00+07:00",
+                    "assets": {"NEAR": {"price": 2.40, "zoneEval": {"light": "yellow"}}},
+                },
+                f,
+            )
+            snap_path = Path(f.name)
+        try:
+            env = {"TELEGRAM_BOT_TOKEN": "TOK_VAL", "TELEGRAM_CHAT_ID": "999"}
+            with (
+                mock.patch.dict(report.os.environ, env, clear=False),
+                mock.patch.object(
+                    sys,
+                    "argv",
+                    ["report.py", "--type", "4h", "--compare-snapshot", str(snap_path), "--save-snapshot", str(snap_path)],
+                ),
+                mock.patch.object(report, "fetch_market_data", return_value=(self.prices, self.macro)),
+                mock.patch.object(report, "send_telegram_message") as send_msg,
+                mock.patch.object(report, "set_telegram_menu_button") as set_mb,
+                mock.patch.object(report, "set_telegram_commands") as set_cmd,
+            ):
+                rc = report.main()
+
+            self.assertEqual(rc, 0)
+            set_mb.assert_not_called()
+            set_cmd.assert_not_called()
+            send_msg.assert_called_once()
+            sent_html = send_msg.call_args[0][2]
+            sent_kb = send_msg.call_args[1]["reply_markup"]
+            self.assertIn("🟡 → 🟢", sent_html)
+            for row in sent_kb["inline_keyboard"]:
+                for btn in row:
+                    self.assertIn("url", btn)
+                    self.assertNotIn("callback_data", btn)
+        finally:
+            snap_path.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()
