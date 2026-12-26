@@ -1,0 +1,150 @@
+name: Deploy Cloudflare Telegram Bot
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare-worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Worker unit tests
+        run: node --test tests/test_worker.mjs
+
+      - name: Verify required Cloudflare secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID in GitHub Secrets."
+            exit 1
+          fi
+          if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
+            echo "::error::Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID in GitHub Secrets."
+            exit 1
+          fi
+
+      - name: Ensure TRADES_KV namespace & deploy Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          KV_LIST=$(npx --yes wrangler@4 kv namespace list 2>/dev/null || echo "[]")
+          KV_ID=$(node -e '
+            const arr = JSON.parse(process.argv[1] || "[]");
+            const hit = arr.find(x => x.title === "crypto-cycle-tg-bot-TRADES_KV" || x.title === "TRADES_KV");
+            console.log(hit ? hit.id : "");
+          ' "$KV_LIST")
+          if [ -z "$KV_ID" ]; then
+            echo "Creating TRADES_KV namespace..."
+            OUT=$(npx --yes wrangler@4 kv namespace create TRADES_KV)
+            KV_ID=$(echo "$OUT" | grep -oE '[0-9a-f]{32}' | head -n1)
+          fi
+          if [ -z "$KV_ID" ]; then
+            echo "::error::Could not resolve TRADES_KV namespace ID."
+            exit 1
+          fi
+          cp wrangler.toml wrangler.deploy.toml
+          printf '\n[[kv_namespaces]]\nbinding = "TRADES_KV"\nid = "%s"\n' "$KV_ID" >> wrangler.deploy.toml
+
+          DEPLOY_OUT=$(npx --yes wrangler@4 deploy --config wrangler.deploy.toml)
+          WORKER_URL=$(echo "$DEPLOY_OUT" | grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' | head -n1)
+          if [ -z "$WORKER_URL" ]; then
+            echo "::error::Could not parse deployed *.workers.dev URL."
+            exit 1
+          fi
+          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
+          echo "[OK] Deployed Worker: $WORKER_URL"
+
+      - name: Configure Worker secrets & Telegram Webhook
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f wrangler.deploy.toml' EXIT
+          WEBHOOK_SECRET=$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')
+          echo "::add-mask::$WEBHOOK_SECRET"
+
+          CFG_ARG=""
+          [ -f wrangler.deploy.toml ] && CFG_ARG="--config wrangler.deploy.toml"
+          printf '%s' "$TELEGRAM_BOT_TOKEN" | npx --yes wrangler@4 secret put TELEGRAM_BOT_TOKEN $CFG_ARG
+          printf '%s' "$TELEGRAM_CHAT_ID" | npx --yes wrangler@4 secret put TELEGRAM_CHAT_ID $CFG_ARG
+          printf '%s' "$WEBHOOK_SECRET" | npx --yes wrangler@4 secret put WEBHOOK_SECRET $CFG_ARG
+
+          # Register Telegram webhook with secret_token + reset menu to native commands + send welcome keyboard
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          url = os.environ["WORKER_URL"].rstrip("/") + "/webhook"
+          secret = os.environ["WEBHOOK_SECRET"]
+
+          def tg(method, payload):
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/{method}",
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+              )
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  res = json.loads(r.read().decode("utf-8"))
+              assert res.get("ok"), f"{method} failed: {res.get('description')}"
+              print(f"[OK] {method}")
+
+          tg("setWebhook", {
+              "url": url,
+              "secret_token": secret,
+              "allowed_updates": ["message", "callback_query"],
+          })
+          tg("setChatMenuButton", {"chat_id": chat_id, "menu_button": {"type": "commands"}})
+          tg("setMyCommands", {
+              "commands": [
+                  {"command": "nhap", "description": "Nhập lệnh mua/bán coin (VD: 100 60)"},
+                  {"command": "danhmuc", "description": "Xem danh mục & lãi/lỗ thực tế"},
+                  {"command": "baocao", "description": "Xem báo cáo thị trường 1D/4H mới nhất"},
+                  {"command": "chuky", "description": "Đánh giá tiềm năng bật tăng chu kỳ"},
+                  {"command": "va", "description": "Kế hoạch giải ngân 5 đợt VA"},
+                  {"command": "chotloi", "description": "Thang chốt lời 5 bậc"},
+                  {"command": "bieudo", "description": "Hướng dẫn nhận biểu đồ EMA/MA/Volume"},
+                  {"command": "von", "description": "Cập nhật tổng vốn VND (VD: /von 500tr)"},
+                  {"command": "xoa", "description": "Xóa lệnh vừa nhập gần nhất"},
+                  {"command": "huy", "description": "Hủy thao tác đang nhập"},
+              ]
+          })
+          tg("sendMessage", {
+              "chat_id": chat_id,
+              "parse_mode": "HTML",
+              "text": (
+                  "✅ <b>Bot Telegram 24/7 trên Cloudflare Workers đã sẵn sàng!</b>\n"
+                  "Giờ bạn bấm nút dưới đáy chat hoặc gõ thẳng:\n"
+                  "• <code>mua 100$ SOL 60</code>\n"
+                  "• <code>/danhmuc</code> · <code>/baocao</code> · <code>/chuky</code>"
+              ),
+              "reply_markup": {
+                  "keyboard": [
+                      [{"text": "💵 Nhập mua"}, {"text": "💸 Nhập bán"}, {"text": "💼 Danh mục"}],
+                      [{"text": "📊 Báo cáo"}, {"text": "🗺️ Chu kỳ"}, {"text": "🎯 5 Đợt VA"}],
+                  ],
+                  "resize_keyboard": True,
+                  "is_persistent": True,
+              },
+          })
+          PY

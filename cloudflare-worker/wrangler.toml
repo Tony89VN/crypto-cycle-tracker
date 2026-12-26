@@ -1,0 +1,20 @@
+name = "crypto-cycle-tg-bot"
+main = "src/index.js"
+compatibility_date = "2025-12-01"
+
+[vars]
+GITHUB_RAW_BASE = "https://raw.githubusercontent.com/Tony89VN/crypto-cycle-tracker/main"
+EXCHANGE_SPOT_URL_TEMPLATE = "https://app.binance.com/vi/trade/{SYMBOL}_USDT?type=spot"
+DEFAULT_CAPITAL_VND = "500000000"
+DEFAULT_FX = "25500"
+
+# Set via `wrangler kv namespace create TRADES_KV` (auto-configured by
+# .github/workflows/deploy-cloudflare-worker.yml during deploy):
+# [[kv_namespaces]]
+# binding = "TRADES_KV"
+# id = "<KV_NAMESPACE_ID>"
+#
+# Secrets (set with `wrangler secret put` — NEVER commit values):
+# - TELEGRAM_BOT_TOKEN
+# - TELEGRAM_CHAT_ID
+# - WEBHOOK_SECRET
