@@ -1,37 +1,37 @@
 {
-  "updatedAt": "2026-12-25T23:04:56.921180+07:00",
+  "updatedAt": "2026-12-26T14:12:33.251398+07:00",
   "macro": {
-    "btcDominance": 54.478704623851826,
-    "totalMcapUsd": 1827281724715.5354,
+    "btcDominance": 55.23669883765706,
+    "totalMcapUsd": 1781859969387.1362,
     "fngValue": 15,
     "fngClass": "Extreme Fear"
   },
   "assets": {
     "BTC": {
-      "price": 49392.8,
-      "change24h": -0.1,
-      "change7d": 4.54,
-      "change30d": -18.53,
-      "vol24hUsd": 730256802.939956,
-      "volRatio20d": 1.32,
-      "ema20": 48658.270656568304,
-      "ema50": 55576.333394984846,
-      "ema200": 67265.3946546874,
-      "rsi14": 48.0,
-      "ema20_4h": 48266.80384151532,
-      "ema50_4h": 47325.9233895434,
-      "rsi14_4h": 60.8,
+      "price": 49020.2,
+      "change24h": -1.56,
+      "change7d": 3.75,
+      "change30d": -19.15,
+      "vol24hUsd": 582057263.948059,
+      "volRatio20d": 1.05,
+      "ema20": 48622.78494228259,
+      "ema50": 55561.72163027897,
+      "ema200": 67261.68719200083,
+      "rsi14": 47.2,
+      "ema20_4h": 48536.37512508039,
+      "ema50_4h": 47543.137648424396,
+      "rsi14_4h": 56.3,
       "ob": {
-        "bidUsd": 183986.46175771198,
-        "askUsd": 330624.17445191,
-        "bidPct": 35.8,
-        "askPct": 64.2,
-        "buyWall": 49389.1,
-        "sellWall": 49410.0
+        "bidUsd": 192956.314650553,
+        "askUsd": 325577.128784909,
+        "bidPct": 37.2,
+        "askPct": 62.8,
+        "buyWall": 48998.1,
+        "sellWall": 49041.5
       },
-      "oiUsd": 4175820324.150614,
+      "oiUsd": 4080178946.5267687,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.0026,
+      "fundingRatePct": -0.001,
       "trend": {
         "code": "short_bounce",
         "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"
@@ -44,11 +44,11 @@
         "light": "yellow",
         "emoji": "🟡",
         "status": "wait",
-        "badge": "🟡 VÀNG — CHỜ (+2.9% trên vùng mua)",
+        "badge": "🟡 VÀNG — CHỜ (+2.1% trên vùng mua)",
         "shortBadge": "🟡 CHỜ",
         "buyZoneText": "$42,000 – $48,000 (sâu <= $32,000)",
         "waitZoneText": "Chờ chỉnh về <= $48,000",
-        "pctAboveProbe": 2.9
+        "pctAboveProbe": 2.1
       },
       "entryTrigger": {
         "code": "wait_dip",
@@ -57,30 +57,30 @@
       "source": "OKX"
     },
     "ETH": {
-      "price": 1572.51,
-      "change24h": -0.27,
-      "change7d": 0.55,
-      "change30d": -7.1,
-      "vol24hUsd": 221880206.62487218,
-      "volRatio20d": 1.12,
-      "ema20": 1527.3158545866988,
-      "ema50": 1683.0500582025347,
-      "ema200": 1999.1659443725125,
-      "rsi14": 51.5,
-      "ema20_4h": 1549.2134779170513,
-      "ema50_4h": 1521.3367270013455,
-      "rsi14_4h": 56.4,
+      "price": 1560.94,
+      "change24h": -0.97,
+      "change7d": -0.19,
+      "change30d": -7.78,
+      "vol24hUsd": 214304352.26894262,
+      "volRatio20d": 1.08,
+      "ema20": 1526.2158545866987,
+      "ema50": 1682.597117026064,
+      "ema200": 1999.0510189993781,
+      "rsi14": 50.6,
+      "ema20_4h": 1554.9382834163484,
+      "ema50_4h": 1526.6565705474413,
+      "rsi14_4h": 53.0,
       "ob": {
-        "bidUsd": 324213.78384568996,
-        "askUsd": 420031.96572057,
-        "bidPct": 43.6,
-        "askPct": 56.4,
-        "buyWall": 1572.34,
-        "sellWall": 1573.65
+        "bidUsd": 317196.45221589,
+        "askUsd": 152269.78608188,
+        "bidPct": 67.6,
+        "askPct": 32.4,
+        "buyWall": 1559.85,
+        "sellWall": 1560.83
       },
-      "oiUsd": 2113240358.166842,
+      "oiUsd": 2084996917.707359,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.0016,
+      "fundingRatePct": 0.0019,
       "trend": {
         "code": "short_bounce",
         "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"
@@ -97,7 +97,7 @@
         "shortBadge": "🟢 MUA ĐƯỢC",
         "buyZoneText": "$1,350 – $1,580",
         "waitZoneText": "Vùng mua mạnh hơn: $1,050 – $1,350",
-        "pctAboveProbe": -0.5
+        "pctAboveProbe": -1.2
       },
       "entryTrigger": {
         "code": "buy_now",
@@ -106,86 +106,86 @@
       "source": "OKX"
     },
     "SOL": {
-      "price": 60.89,
-      "change24h": -0.86,
-      "change7d": 0.96,
-      "change30d": -14.31,
-      "vol24hUsd": 51482344.17949814,
-      "volRatio20d": 0.94,
-      "ema20": 60.45096721003695,
-      "ema50": 68.55055806784509,
-      "ema200": 83.10917092168826,
-      "rsi14": 47.7,
-      "ema20_4h": 60.2460433742495,
-      "ema50_4h": 59.29043039655407,
-      "rsi14_4h": 55.3,
+      "price": 59.89,
+      "change24h": -3.18,
+      "change7d": -0.7,
+      "change30d": -15.72,
+      "vol24hUsd": 34951396.35749313,
+      "volRatio20d": 0.64,
+      "ema20": 60.355729114798855,
+      "ema50": 68.51134238157057,
+      "ema200": 83.09922067293205,
+      "rsi14": 46.0,
+      "ema20_4h": 60.28587072870627,
+      "ema50_4h": 59.392562647032534,
+      "rsi14_4h": 49.3,
       "ob": {
-        "bidUsd": 1049979.92948074,
-        "askUsd": 622363.40758816,
-        "bidPct": 62.8,
-        "askPct": 37.2,
-        "buyWall": 60.4,
-        "sellWall": 61.23
+        "bidUsd": 923394.00013699,
+        "askUsd": 1241211.26715067,
+        "bidPct": 42.7,
+        "askPct": 57.3,
+        "buyWall": 59.45,
+        "sellWall": 60.28
       },
-      "oiUsd": 472156281.84092045,
+      "oiUsd": 459525555.88740414,
       "oiSource": "OKX+HL",
-      "fundingRatePct": -0.0012,
+      "fundingRatePct": -0.0023,
       "trend": {
-        "code": "short_bounce",
-        "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"
+        "code": "downtrend",
+        "label": "↘️ Downtrend (dưới EMA20/50/200)"
       },
       "trend4h": {
-        "code": "up",
-        "label": "🟢 4H Tăng (trên EMA20/50)"
+        "code": "pullback",
+        "label": "🟡 4H Chỉnh nhẹ (dưới EMA20, trên EMA50)"
       },
       "zoneEval": {
-        "light": "yellow",
-        "emoji": "🟡",
-        "status": "wait",
-        "badge": "🟡 VÀNG — CHỜ (+1.5% trên vùng mua)",
-        "shortBadge": "🟡 CHỜ",
-        "buyZoneText": "$50.00 – $60.00 (sâu <= $35.00)",
-        "waitZoneText": "Chờ chỉnh về <= $60.00",
-        "pctAboveProbe": 1.5
+        "light": "green",
+        "emoji": "🟢",
+        "status": "probe",
+        "badge": "🟢 XANH — MUA THĂM DÒ",
+        "shortBadge": "🟢 MUA ĐƯỢC",
+        "buyZoneText": "$50.00 – $60.00",
+        "waitZoneText": "Vùng mua mạnh hơn: $35.00 – $50.00",
+        "pctAboveProbe": -0.2
       },
       "entryTrigger": {
-        "code": "wait_dip",
-        "label": "⏳ Chờ chỉnh thêm về vùng mua"
+        "code": "buy_limit",
+        "label": "✅ Mua dần quanh hỗ trợ 4H"
       },
       "source": "OKX"
     },
     "LINK": {
-      "price": 7.845,
-      "change24h": -2.0,
-      "change7d": -1.51,
-      "change30d": -14.59,
-      "vol24hUsd": 2709847.850859704,
-      "volRatio20d": 0.87,
-      "ema20": 7.78932941740898,
-      "ema50": 8.589159867328142,
-      "ema200": 9.688837983203646,
-      "rsi14": 48.4,
-      "ema20_4h": 7.828940276225894,
-      "ema50_4h": 7.715484864253839,
-      "rsi14_4h": 52.0,
+      "price": 7.82,
+      "change24h": -1.66,
+      "change7d": -1.86,
+      "change30d": -14.9,
+      "vol24hUsd": 2055850.165370248,
+      "volRatio20d": 0.66,
+      "ema20": 7.786662750742313,
+      "ema50": 8.588061828112457,
+      "ema200": 9.688559376238471,
+      "rsi14": 48.0,
+      "ema20_4h": 7.838610172962698,
+      "ema50_4h": 7.72846253781687,
+      "rsi14_4h": 50.2,
       "ob": {
-        "bidUsd": 230188.229165526,
-        "askUsd": 172409.996293397,
-        "bidPct": 57.2,
-        "askPct": 42.8,
-        "buyWall": 7.818,
-        "sellWall": 7.875
+        "bidUsd": 210838.351623747,
+        "askUsd": 158576.46875733,
+        "bidPct": 57.1,
+        "askPct": 42.9,
+        "buyWall": 7.784,
+        "sellWall": 7.852
       },
-      "oiUsd": 42908313.14099999,
+      "oiUsd": 42631314.5988,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.0089,
+      "fundingRatePct": 0.01,
       "trend": {
         "code": "short_bounce",
         "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"
       },
       "trend4h": {
-        "code": "up",
-        "label": "🟢 4H Tăng (trên EMA20/50)"
+        "code": "pullback",
+        "label": "🟡 4H Chỉnh nhẹ (dưới EMA20, trên EMA50)"
       },
       "zoneEval": {
         "light": "green",
@@ -195,39 +195,39 @@
         "shortBadge": "🟢 MUA ĐƯỢC",
         "buyZoneText": "$6.800 – $8.000",
         "waitZoneText": "Vùng mua mạnh hơn: $5.000 – $6.800",
-        "pctAboveProbe": -1.9
+        "pctAboveProbe": -2.2
       },
       "entryTrigger": {
-        "code": "buy_now",
-        "label": "🎯 Bấm cò đẹp — 4H xác nhận bật lên"
+        "code": "buy_limit",
+        "label": "✅ Mua dần quanh hỗ trợ 4H"
       },
       "source": "OKX"
     },
     "HYPE": {
-      "price": 68.783,
-      "change24h": -0.19,
-      "change7d": 4.25,
-      "change30d": 13.39,
-      "vol24hUsd": 20452828.6292657,
-      "volRatio20d": 0.88,
-      "ema20": 65.40253928018966,
-      "ema50": 67.21497769761703,
-      "ema200": 70.99089905219984,
-      "rsi14": 57.4,
-      "ema20_4h": 68.42761953037662,
-      "ema50_4h": 66.72365365278512,
-      "rsi14_4h": 54.6,
+      "price": 69.114,
+      "change24h": -2.05,
+      "change7d": 4.75,
+      "change30d": 13.93,
+      "vol24hUsd": 15614750.2872302,
+      "volRatio20d": 0.67,
+      "ema20": 65.43406308971348,
+      "ema50": 67.22795808977389,
+      "ema200": 70.99419258453814,
+      "rsi14": 58.0,
+      "ema20_4h": 68.68242489992225,
+      "ema50_4h": 67.00851582021245,
+      "rsi14_4h": 54.7,
       "ob": {
-        "bidUsd": 64513.3026232,
-        "askUsd": 35127.9344849,
-        "bidPct": 64.7,
-        "askPct": 35.3,
-        "buyWall": 68.663,
-        "sellWall": 68.838
+        "bidUsd": 67209.5105432,
+        "askUsd": 34880.1154471,
+        "bidPct": 65.8,
+        "askPct": 34.2,
+        "buyWall": 69.027,
+        "sellWall": 69.181
       },
-      "oiUsd": 1401623512.3551,
+      "oiUsd": 1407750262.0129993,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.0073,
+      "fundingRatePct": -0.001,
       "trend": {
         "code": "mid_recovery",
         "label": "↗️ Hồi phục trung hạn (vượt EMA20/50, dưới EMA200)"
@@ -240,11 +240,11 @@
         "light": "yellow",
         "emoji": "🟡",
         "status": "wait",
-        "badge": "🟡 VÀNG — CHỜ (+18.6% trên vùng mua)",
+        "badge": "🟡 VÀNG — CHỜ (+19.2% trên vùng mua)",
         "shortBadge": "🟡 CHỜ",
         "buyZoneText": "$45.00 – $58.00 (sâu <= $30.00)",
         "waitZoneText": "Chờ chỉnh về <= $58.00",
-        "pctAboveProbe": 18.6
+        "pctAboveProbe": 19.2
       },
       "entryTrigger": {
         "code": "wait_dip",
@@ -253,30 +253,30 @@
       "source": "OKX"
     },
     "XRP": {
-      "price": 0.8094,
-      "change24h": -1.09,
-      "change7d": 1.47,
-      "change30d": -14.61,
-      "vol24hUsd": 30132065.928283613,
-      "volRatio20d": 1.25,
-      "ema20": 0.7997080394826598,
-      "ema50": 0.9016803064752912,
-      "ema200": 1.139574200497377,
-      "rsi14": 48.4,
-      "ema20_4h": 0.7945271938590512,
-      "ema50_4h": 0.782755771155209,
-      "rsi14_4h": 57.9,
+      "price": 0.8036,
+      "change24h": -1.7,
+      "change7d": 0.74,
+      "change30d": -15.22,
+      "vol24hUsd": 16539478.101887451,
+      "volRatio20d": 0.68,
+      "ema20": 0.7991556585302788,
+      "ema50": 0.901452855494899,
+      "ema200": 1.139516489054591,
+      "rsi14": 47.6,
+      "ema20_4h": 0.7985171334434364,
+      "ema50_4h": 0.7856375020519383,
+      "rsi14_4h": 54.2,
       "ob": {
-        "bidUsd": 511407.8352825627,
-        "askUsd": 407950.4466273933,
-        "bidPct": 55.6,
-        "askPct": 44.4,
-        "buyWall": 0.806,
-        "sellWall": 0.8126
+        "bidUsd": 516944.9044355539,
+        "askUsd": 361734.7059164147,
+        "bidPct": 58.8,
+        "askPct": 41.2,
+        "buyWall": 0.7993,
+        "sellWall": 0.8085
       },
-      "oiUsd": 140462411.9741,
+      "oiUsd": 139281864.50590003,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.0099,
+      "fundingRatePct": 0.0057,
       "trend": {
         "code": "short_bounce",
         "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"
@@ -289,11 +289,11 @@
         "light": "yellow",
         "emoji": "🟡",
         "status": "wait",
-        "badge": "🟡 VÀNG — CHỜ (+3.8% trên vùng mua)",
+        "badge": "🟡 VÀNG — CHỜ (+3.0% trên vùng mua)",
         "shortBadge": "🟡 CHỜ",
         "buyZoneText": "$0.650 – $0.780 (sâu <= $0.4500)",
         "waitZoneText": "Chờ chỉnh về <= $0.780",
-        "pctAboveProbe": 3.8
+        "pctAboveProbe": 3.0
       },
       "entryTrigger": {
         "code": "wait_dip",
@@ -302,79 +302,30 @@
       "source": "OKX"
     },
     "SUI": {
-      "price": 0.5822,
-      "change24h": -1.26,
-      "change7d": -3.34,
-      "change30d": -12.25,
-      "vol24hUsd": 3686033.18548294,
-      "volRatio20d": 0.82,
-      "ema20": 0.5878948286111336,
-      "ema50": 0.6593348233532517,
-      "ema200": 0.7732721704281481,
-      "rsi14": 46.1,
-      "ema20_4h": 0.5790307979880229,
-      "ema50_4h": 0.576619308901172,
-      "rsi14_4h": 52.4,
+      "price": 0.5767,
+      "change24h": -2.09,
+      "change7d": -4.25,
+      "change30d": -13.08,
+      "vol24hUsd": 2438310.79389175,
+      "volRatio20d": 0.54,
+      "ema20": 0.587371019087324,
+      "ema50": 0.6591191370787419,
+      "ema200": 0.7732174440599888,
+      "rsi14": 45.2,
+      "ema20_4h": 0.5794534545029933,
+      "ema50_4h": 0.5769050055870512,
+      "rsi14_4h": 49.1,
       "ob": {
-        "bidUsd": 222929.97264743003,
-        "askUsd": 195556.51198669,
-        "bidPct": 53.3,
-        "askPct": 46.7,
-        "buyWall": 0.5782,
-        "sellWall": 0.5859
+        "bidUsd": 227072.83191694,
+        "askUsd": 177648.53664159,
+        "bidPct": 56.1,
+        "askPct": 43.9,
+        "buyWall": 0.5728,
+        "sellWall": 0.5803
       },
-      "oiUsd": 29816353.91392,
+      "oiUsd": 29474166.093967997,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.0046,
-      "trend": {
-        "code": "downtrend",
-        "label": "↘️ Downtrend (dưới EMA20/50/200)"
-      },
-      "trend4h": {
-        "code": "up",
-        "label": "🟢 4H Tăng (trên EMA20/50)"
-      },
-      "zoneEval": {
-        "light": "yellow",
-        "emoji": "🟡",
-        "status": "wait",
-        "badge": "🟡 VÀNG — CHỜ (+0.4% trên vùng mua)",
-        "shortBadge": "🟡 CHỜ",
-        "buyZoneText": "$0.4500 – $0.580 (sâu <= $0.3000)",
-        "waitZoneText": "Chờ chỉnh về <= $0.580",
-        "pctAboveProbe": 0.4
-      },
-      "entryTrigger": {
-        "code": "wait_dip",
-        "label": "⏳ Chờ chỉnh thêm về vùng mua"
-      },
-      "source": "OKX"
-    },
-    "NEAR": {
-      "price": 2.214,
-      "change24h": -1.95,
-      "change7d": -6.97,
-      "change30d": -27.72,
-      "vol24hUsd": 9303785.982073912,
-      "volRatio20d": 0.67,
-      "ema20": 2.4212441941122425,
-      "ema50": 2.8586011429235105,
-      "ema200": 2.807219107490248,
-      "rsi14": 38.9,
-      "ema20_4h": 2.2288546824349207,
-      "ema50_4h": 2.2760315235688506,
-      "rsi14_4h": 47.5,
-      "ob": {
-        "bidUsd": 596483.1710489457,
-        "askUsd": 520010.2865846833,
-        "bidPct": 53.4,
-        "askPct": 46.6,
-        "buyWall": 2.203,
-        "sellWall": 2.256
-      },
-      "oiUsd": 92126669.16,
-      "oiSource": "OKX+HL",
-      "fundingRatePct": 0.01,
+      "fundingRatePct": -0.001,
       "trend": {
         "code": "downtrend",
         "label": "↘️ Downtrend (dưới EMA20/50/200)"
@@ -389,9 +340,9 @@
         "status": "probe",
         "badge": "🟢 XANH — MUA THĂM DÒ",
         "shortBadge": "🟢 MUA ĐƯỢC",
-        "buyZoneText": "$1.800 – $2.300",
-        "waitZoneText": "Vùng mua mạnh hơn: $1.200 – $1.800",
-        "pctAboveProbe": -3.7
+        "buyZoneText": "$0.4500 – $0.580",
+        "waitZoneText": "Vùng mua mạnh hơn: $0.3000 – $0.4500",
+        "pctAboveProbe": -0.6
       },
       "entryTrigger": {
         "code": "buy_cautious",
@@ -399,31 +350,80 @@
       },
       "source": "OKX"
     },
-    "HBAR": {
-      "price": 0.04699,
-      "change24h": -2.63,
-      "change7d": -2.85,
-      "change30d": -12.51,
-      "vol24hUsd": 1201395.5868283925,
-      "volRatio20d": 0.64,
-      "ema20": 0.04754543148061041,
-      "ema50": 0.05365639896681395,
-      "ema200": 0.07074152725533087,
-      "rsi14": 45.5,
-      "ema20_4h": 0.04681164174865229,
-      "ema50_4h": 0.04663702751743094,
-      "rsi14_4h": 52.1,
+    "NEAR": {
+      "price": 2.258,
+      "change24h": 0.22,
+      "change7d": -5.13,
+      "change30d": -26.28,
+      "vol24hUsd": 6925164.72079919,
+      "volRatio20d": 0.5,
+      "ema20": 2.4254346703027188,
+      "ema50": 2.8603266331195893,
+      "ema200": 2.8076569184355216,
+      "rsi14": 40.5,
+      "ema20_4h": 2.2363339542621468,
+      "ema50_4h": 2.2726897001666884,
+      "rsi14_4h": 52.6,
       "ob": {
-        "bidUsd": 290226.85496752727,
-        "askUsd": 313131.82609166054,
-        "bidPct": 48.1,
-        "askPct": 51.9,
-        "buyWall": 0.04656,
-        "sellWall": 0.0474
+        "bidUsd": 564866.804822674,
+        "askUsd": 497588.2216312875,
+        "bidPct": 53.2,
+        "askPct": 46.8,
+        "buyWall": 2.215,
+        "sellWall": 2.301
       },
-      "oiUsd": 8418361.500186002,
+      "oiUsd": 95713347.75086,
       "oiSource": "OKX+HL",
       "fundingRatePct": 0.01,
+      "trend": {
+        "code": "downtrend",
+        "label": "↘️ Downtrend (dưới EMA20/50/200)"
+      },
+      "trend4h": {
+        "code": "rebound",
+        "label": "↗️ 4H Tạo đáy / Hồi (cắt lên EMA20)"
+      },
+      "zoneEval": {
+        "light": "green",
+        "emoji": "🟢",
+        "status": "probe",
+        "badge": "🟢 XANH — MUA THĂM DÒ",
+        "shortBadge": "🟢 MUA ĐƯỢC",
+        "buyZoneText": "$1.800 – $2.300",
+        "waitZoneText": "Vùng mua mạnh hơn: $1.200 – $1.800",
+        "pctAboveProbe": -1.8
+      },
+      "entryTrigger": {
+        "code": "buy_now",
+        "label": "🎯 Bấm cò đẹp — 4H xác nhận bật lên"
+      },
+      "source": "OKX"
+    },
+    "HBAR": {
+      "price": 0.04708,
+      "change24h": -2.14,
+      "change7d": -2.67,
+      "change30d": -12.34,
+      "vol24hUsd": 1049193.8684945568,
+      "volRatio20d": 0.56,
+      "ema20": 0.04755400290918184,
+      "ema50": 0.05365992837857866,
+      "ema200": 0.07074242277771893,
+      "rsi14": 45.7,
+      "ema20_4h": 0.046911043177795375,
+      "ema50_4h": 0.04668863088244417,
+      "rsi14_4h": 52.2,
+      "ob": {
+        "bidUsd": 269598.16742632433,
+        "askUsd": 304273.3215958274,
+        "bidPct": 47.0,
+        "askPct": 53.0,
+        "buyWall": 0.04665,
+        "sellWall": 0.04752
+      },
+      "oiUsd": 8507904.749648001,
+      "oiSource": "OKX+HL",
+      "fundingRatePct": 0.0059,
       "trend": {
         "code": "downtrend",
         "label": "↘️ Downtrend (dưới EMA20/50/200)"
@@ -440,7 +440,7 @@
         "shortBadge": "🟢 MUA ĐƯỢC",
         "buyZoneText": "$0.0400 – $0.0500",
         "waitZoneText": "Vùng mua mạnh hơn: $0.0280 – $0.0400",
-        "pctAboveProbe": -6.0
+        "pctAboveProbe": -5.8
       },
       "entryTrigger": {
         "code": "buy_now",
@@ -449,28 +449,28 @@
       "source": "OKX"
     },
     "RAY": {
-      "price": 1.3544,
-      "change24h": 4.67,
-      "change7d": 5.32,
-      "change30d": 3.78,
-      "vol24hUsd": 392595.1299981022,
-      "volRatio20d": 0.71,
-      "ema20": 1.2426517462194113,
-      "ema50": 1.324405165948718,
-      "ema200": 1.1637585684527458,
-      "rsi14": 58.3,
-      "ema20_4h": 1.287720140688231,
-      "ema50_4h": 1.2462358541634397,
-      "rsi14_4h": 66.4,
+      "price": 1.3609,
+      "change24h": 1.02,
+      "change7d": 5.82,
+      "change30d": 4.28,
+      "vol24hUsd": 421435.2122263373,
+      "volRatio20d": 0.76,
+      "ema20": 1.243270793838459,
+      "ema50": 1.3246600679095022,
+      "ema200": 1.1638232450696613,
+      "rsi14": 58.7,
+      "ema20_4h": 1.3078920601611022,
+      "ema50_4h": 1.2586302971741454,
+      "rsi14_4h": 64.3,
       "ob": {
-        "bidUsd": 13096.0519610692,
-        "askUsd": 16460.7826464996,
-        "bidPct": 44.3,
-        "askPct": 55.7,
-        "buyWall": 1.3344,
-        "sellWall": 1.38
+        "bidUsd": 13492.7821073401,
+        "askUsd": 9796.0125918179,
+        "bidPct": 57.9,
+        "askPct": 42.1,
+        "buyWall": 1.3525,
+        "sellWall": 1.3661
       },
-      "oiUsd": 2037393.588,
+      "oiUsd": 1981792.3572,
       "oiSource": "OKX",
       "fundingRatePct": 0.01,
       "trend": {
@@ -485,43 +485,43 @@
         "light": "yellow",
         "emoji": "🟡",
         "status": "wait",
-        "badge": "🟡 VÀNG — CHỜ (+8.4% trên vùng mua)",
+        "badge": "🟡 VÀNG — CHỜ (+8.9% trên vùng mua)",
         "shortBadge": "🟡 CHỜ",
         "buyZoneText": "$0.900 – $1.250 (sâu <= $0.550)",
         "waitZoneText": "Chờ chỉnh về <= $1.250",
-        "pctAboveProbe": 8.4
+        "pctAboveProbe": 8.9
       },
       "entryTrigger": {
-        "code": "wait_hot",
-        "label": "⏳ 4H đang nóng — tuyệt đối không FOMO"
+        "code": "wait_dip",
+        "label": "⏳ Chờ chỉnh thêm về vùng mua"
       },
       "source": "OKX"
     },
     "ZEC": {
-      "price": 795.93,
-      "change24h": 3.62,
-      "change7d": 19.44,
-      "change30d": 13.36,
-      "vol24hUsd": 69080432.4868796,
-      "volRatio20d": 1.53,
-      "ema20": 724.9683636671436,
-      "ema50": 819.2252202718586,
-      "ema200": 820.0158343256389,
-      "rsi14": 55.3,
-      "ema20_4h": 751.7238337314827,
-      "ema50_4h": 714.8895207567589,
-      "rsi14_4h": 62.2,
+      "price": 798.93,
+      "change24h": -1.94,
+      "change7d": 19.89,
+      "change30d": 13.78,
+      "vol24hUsd": 50112528.1967731,
+      "volRatio20d": 1.11,
+      "ema20": 725.254077952858,
+      "ema50": 819.3428673306821,
+      "ema200": 820.0456850719075,
+      "rsi14": 55.5,
+      "ema20_4h": 765.5233826901102,
+      "ema50_4h": 724.86931790403,
+      "rsi14_4h": 61.2,
       "ob": {
-        "bidUsd": 104422.0611447,
-        "askUsd": 67191.1338071,
-        "bidPct": 60.8,
-        "askPct": 39.2,
-        "buyWall": 794.09,
-        "sellWall": 796.09
+        "bidUsd": 67377.1114338,
+        "askUsd": 58313.697357100005,
+        "bidPct": 53.6,
+        "askPct": 46.4,
+        "buyWall": 798.33,
+        "sellWall": 799.23
       },
-      "oiUsd": 440656382.8418001,
+      "oiUsd": 449271083.87097603,
       "oiSource": "OKX+HL",
-      "fundingRatePct": 0.01,
+      "fundingRatePct": 0.0081,
       "trend": {
         "code": "short_bounce",
         "label": "↗️ Hồi ngắn hạn (trên EMA20, dưới EMA50/200)"
@@ -538,7 +538,7 @@
         "shortBadge": "🔴 ĐỨNG NGOÀI",
         "buyZoneText": "$420.00 – $480.00 (sâu <= $250.00)",
         "waitZoneText": "Quá nóng — đứng ngoài, chỉ xem lại nếu chỉnh <= $480.00",
-        "pctAboveProbe": 65.8
+        "pctAboveProbe": 66.4
       },
       "entryTrigger": {
         "code": "stay_out",
