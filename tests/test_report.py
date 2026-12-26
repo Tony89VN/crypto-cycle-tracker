@@ -735,32 +735,27 @@ class MenuButtonTests(unittest.TestCase):
                 report.set_telegram_commands("SUPER_SECRET")
         self.assertNotIn("SUPER_SECRET", str(ctx2.exception))
 
-    def test_main_menu_button_failure_is_non_fatal_and_skips_auto_commands(self):
-        import io
+    def test_main_report_send_leaves_menu_and_commands_untouched(self):
         from unittest import mock
 
         cfg = report.load_config()
         fake_prices = {a["symbol"]: {"price": float(a["refPriceUsd"]), "zoneEval": report.evaluate_buy_wait_zones(float(a["refPriceUsd"]), a["buyZones"])} for a in cfg["assets"]}
         fake_macro = {"btcDominance": 54.0, "totalMcapUsd": 1.8e12, "fngValue": 20, "fngClass": "Fear"}
-        stderr_buf = io.StringIO()
         env = {"TELEGRAM_BOT_TOKEN": "TOK_VAL", "TELEGRAM_CHAT_ID": "999"}
         with (
             mock.patch.dict(report.os.environ, env, clear=False),
             mock.patch.object(sys, "argv", ["report.py", "--type", "daily"]),
             mock.patch.object(report, "fetch_market_data", return_value=(fake_prices, fake_macro)),
-            mock.patch.object(report, "set_telegram_menu_button", side_effect=RuntimeError("boom TOK_VAL")),
+            mock.patch.object(report, "set_telegram_menu_button") as set_mb,
             mock.patch.object(report, "set_telegram_commands") as set_cmd,
             mock.patch.object(report, "send_telegram_message") as send_msg,
-            mock.patch.object(sys, "stderr", stderr_buf),
         ):
             rc = report.main()
 
         self.assertEqual(rc, 0)
         send_msg.assert_called_once()
+        set_mb.assert_not_called()
         set_cmd.assert_not_called()
-        warn_out = stderr_buf.getvalue()
-        self.assertEqual(warn_out.count("[WARN]"), 1)
-        self.assertNotIn("TOK_VAL", warn_out)
 
     def test_main_set_menu_button_dry_run_skips_network(self):
         import io

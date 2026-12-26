@@ -1775,6 +1775,9 @@ def set_telegram_menu_button(
             "web_app": {"url": web_app_url},
         }
         log_label = text
+    elif mode == "default":
+        menu_button = {"type": "default"}
+        log_label = "default"
     else:
         menu_button = {"type": "commands"}
         log_label = "commands"
@@ -2046,13 +2049,21 @@ def main() -> int:
         action="store_true",
         help="Register native Telegram bot slash commands menu via setMyCommands and exit",
     )
+    parser.add_argument(
+        "--clear-commands",
+        action="store_true",
+        help="Clear Telegram bot slash commands menu and reset Menu Button to default",
+    )
     args = parser.parse_args()
     want_charts = args.charts or os.environ.get("CHARTS", "").strip().lower() in ("1", "true", "yes")
 
     cfg = load_config()
 
-    if args.set_menu_button or args.set_commands:
+    if args.set_menu_button or args.set_commands or args.clear_commands:
         if args.dry_run:
+            if args.clear_commands:
+                print("--- CLEAR BOT COMMANDS & RESET MENU (DRY RUN) ---")
+                print(json.dumps({"commands": [], "menu_button": {"type": "default"}}, ensure_ascii=False, indent=2))
             if args.set_menu_button:
                 preview_mb = {"menu_button": {"type": "commands"}}
                 print("--- SET CHAT MENU BUTTON (DRY RUN) ---")
@@ -2067,6 +2078,10 @@ def main() -> int:
         if not token:
             print("[ERROR] Missing TELEGRAM_BOT_TOKEN secret.", file=sys.stderr)
             return 1
+        if args.clear_commands:
+            set_telegram_commands(token, commands=[])
+            set_telegram_menu_button(token, chat_id=chat_id, mode="default")
+            return 0
         if args.set_menu_button:
             set_telegram_menu_button(token, chat_id=chat_id, mode="commands")
         if args.set_commands:
@@ -2115,12 +2130,6 @@ def main() -> int:
         )
         print(report_html)
         return 1
-
-    try:
-        set_telegram_menu_button(token, chat_id=chat_id, mode="commands")
-    except Exception as exc:  # noqa: BLE001
-        safe_err = str(exc).replace(token, "***") if token else str(exc)
-        print(f"[WARN] Failed to set Telegram menu button: {safe_err}", file=sys.stderr)
 
     send_telegram_message(token, chat_id, report_html, reply_markup=keyboard)
     if want_charts:
